@@ -1,0 +1,1 @@
+# issue-quality-bot
