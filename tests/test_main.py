@@ -41,6 +41,7 @@ def client() -> Any:
     fake = create_autospec(GitHubClient, instance=True)
     fake.find_bot_comment.return_value = None
     fake.get_labels.return_value = []  # labels on the issue now, as the API reports them
+    fake.labeled_by_bot.return_value = True  # labels were added by the bot unless a test says not
     return fake
 
 
@@ -81,7 +82,7 @@ def test_unchanged_result_makes_no_writes(client: Any) -> None:
     client.get_labels.return_value = ["needs-info"]
     bot.handle_event(event(action="edited"), client)
 
-    assert [c[0] for c in client.method_calls] == ["find_bot_comment", "get_labels"]  # reads only
+    assert [c[0] for c in client.method_calls] == ["get_labels", "find_bot_comment"]  # reads only
 
 
 def test_report_that_loses_details_goes_back_to_needs_info(client: Any) -> None:
@@ -136,6 +137,55 @@ def test_label_names_match_case_insensitively(client: Any) -> None:
     client.remove_label.assert_called_once_with(3, "Needs-Info")  # removed under its real name
 
 
+@pytest.mark.parametrize(
+    ("body", "human_label"),
+    [(GOOD, "Needs-Info"), (BAD, "ready-for-triage")],
+)
+def test_a_label_set_by_a_person_wins(client: Any, body: str, human_label: str) -> None:
+    # A maintainer asked for more (needs-info) on a complete report, or accepted (ready-for-triage)
+    # a report the heuristic finds incomplete: the bot must not undo it, comment or relabel.
+    client.get_labels.return_value = [human_label]
+    client.labeled_by_bot.return_value = False
+    summary = bot.handle_event(event(body=body, action="edited"), client)
+
+    assert [c[0] for c in client.method_calls] == ["get_labels", "labeled_by_bot"]
+    assert f"{human_label!r} was added by a person" in summary
+
+
+# --- relabeled as not a bug -------------------------------------------------------------------
+
+
+def test_labeling_as_question_removes_the_bots_comment_and_labels(client: Any) -> None:
+    client.find_bot_comment.return_value = {"id": 99, "body": MARKER}
+    client.get_labels.return_value = ["Question", "needs-info", "ready-for-triage"]
+    client.labeled_by_bot.side_effect = lambda number, name: name == "needs-info"  # a person added ready
+    payload = {**event(action="labeled", labels=("Question", "needs-info")), "label": {"name": "Question"}}
+
+    summary = bot.handle_event(payload, client)
+
+    client.delete_comment.assert_called_once_with(99)
+    client.remove_label.assert_called_once_with(3, "needs-info")  # the person's label stays
+    client.create_comment.assert_not_called()
+    assert summary == (
+        "Skipped #3: labeled question, so not a bug report; removed the bot's comment and label needs-info"
+    )
+
+
+@pytest.mark.parametrize(
+    ("payload", "reason"),
+    [
+        (event(labels=("Question",)), "labeled question"),
+        (event(action="edited", labels=("enhancement", "bug")), "labeled enhancement"),
+        # The run for "labeled" may never happen: a later event's run can replace it in the queue.
+        ({**event(action="labeled", labels=("question", "bug")), "label": {"name": "bug"}}, "labeled question"),
+    ],
+)
+def test_issues_with_a_skip_label_are_only_read(client: Any, payload: dict[str, Any], reason: str) -> None:
+    summary = bot.handle_event(payload, client)
+    assert reason in summary and summary.endswith("so not a bug report")
+    assert [c[0] for c in client.method_calls] == ["find_bot_comment", "get_labels"]
+
+
 # --- skipped events ---------------------------------------------------------------------------
 
 
@@ -143,11 +193,10 @@ def test_label_names_match_case_insensitively(client: Any) -> None:
     ("payload", "reason"),
     [
         (event(user_type="Bot"), "opened by a bot"),
-        (event(labels=("Question",)), "labeled question"),
-        (event(labels=("enhancement", "bug")), "labeled enhancement"),
         (event(state="closed"), "the issue is closed"),
-        (event(action="labeled"), "not an opened/edited issue event"),
-        ({"action": "opened"}, "not an opened/edited issue event"),
+        (event(action="closed"), "not an opened, edited or labeled issue event"),
+        ({"action": "opened"}, "not an opened, edited or labeled issue event"),
+        ({**event(action="labeled"), "label": {"name": "bug"}}, "the label 'bug' changes nothing"),
         ({"action": "opened", "issue": {"title": "no number"}}, "no issue number"),
     ],
 )
@@ -202,6 +251,16 @@ def test_main_hints_at_permissions_on_403(actions_env: Any, capsys: pytest.Captu
     out = capsys.readouterr().out
     assert "permissions: issues: write" in out
     assert "Resource not accessible by integration" in out  # GitHub's reason, e.g. vs a rate limit
+
+
+def test_main_treats_a_deleted_issue_as_nothing_to_do(
+    actions_env: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    response = requests.Response()
+    response.status_code = 410
+    actions_env.get_labels.side_effect = requests.HTTPError("410 Gone", response=response)
+    assert bot.main() == 0
+    assert "::warning::The issue is gone (HTTP 410)" in capsys.readouterr().out
 
 
 def test_main_reports_network_errors(actions_env: Any, capsys: pytest.CaptureFixture[str]) -> None:

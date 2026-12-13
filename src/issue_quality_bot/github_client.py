@@ -1,13 +1,23 @@
 """The GitHub REST API calls the bot needs. All network access lives in this module."""
 
+from collections.abc import Iterator
 from typing import Any
 from urllib.parse import quote
 
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util import Retry
 
 from issue_quality_bot.messages import MARKER
 
 Comment = dict[str, Any]
+
+
+def _written_by_actions(comment: Comment) -> bool:
+    """True if the job's own GITHUB_TOKEN wrote `comment`, meaning the GitHub Actions app did."""
+    user = comment.get("user") or {}  # null for deleted accounts
+    app = (comment.get("performed_via_github_app") or {}).get("slug")
+    return user.get("type") == "Bot" and (user.get("login") == "github-actions[bot]" or app == "github-actions")
 
 
 class GitHubClient:
@@ -29,6 +39,11 @@ class GitHubClient:
                 "User-Agent": "issue-quality-bot",
             }
         )
+        # Ride out brief GitHub outages and rate limits, honoring Retry-After. urllib3 retries
+        # only idempotent methods (GET, DELETE...), so a comment is never posted twice.
+        retry = Retry(total=3, backoff_factor=1, status_forcelist=(429, 500, 502, 503, 504), raise_on_status=False)
+        for prefix in ("https://", "http://"):
+            self._session.mount(prefix, HTTPAdapter(max_retries=retry))
 
     def _request(
         self, method: str, url: str, allow: tuple[int, ...] = (), **kwargs: Any
@@ -43,24 +58,40 @@ class GitHubClient:
     def find_bot_comment(self, issue_number: int) -> Comment | None:
         """Return the bot's own comment on the issue, or None.
 
-        It must contain the marker *and* come from a bot account: the token can edit anyone's
-        comment, so a human comment that quotes the marker must never be picked.
+        It must contain the marker *and* be written by GitHub Actions: the token can edit anyone's
+        comment, so a person's (or another app's) comment that quotes the marker is never picked.
         """
-        url: str | None = f"/issues/{issue_number}/comments"
-        params: dict[str, Any] | None = {"per_page": 100}
-        while url:
-            response = self._request("GET", url, params=params)
-            for comment in response.json():
-                user = comment.get("user") or {}  # null for deleted accounts
-                if MARKER in (comment.get("body") or "") and user.get("type") == "Bot":
-                    return comment
-            url = response.links.get("next", {}).get("url")
-            params = None  # the "next" link already carries them
+        for comment in self._pages(f"/issues/{issue_number}/comments"):
+            if MARKER in (comment.get("body") or "") and _written_by_actions(comment):
+                return comment
         return None
+
+    def labeled_by_bot(self, issue_number: int, name: str) -> bool:
+        """True if a bot added label `name` to the issue most recently; False if a person did."""
+        last: dict[str, Any] | None = None
+        for event in self._pages(f"/issues/{issue_number}/events"):
+            if event.get("event") == "labeled" and (event.get("label") or {}).get("name", "").lower() == name.lower():
+                last = event
+        # Any bot, not only GitHub Actions: label events carry no app, and logins may differ on GHES.
+        return last is not None and (last.get("actor") or {}).get("type") == "Bot"
+
+    def _pages(self, url: str) -> Iterator[dict[str, Any]]:
+        """Yield every item of a paginated list endpoint, following the "next" links."""
+        next_url: str | None = url
+        params: dict[str, Any] | None = {"per_page": 100}
+        while next_url:
+            response = self._request("GET", next_url, params=params)
+            yield from response.json()
+            next_url = response.links.get("next", {}).get("url")
+            params = None  # the "next" link already carries them
 
     def create_comment(self, issue_number: int, body: str) -> None:
         """Post a new comment on the issue."""
         self._request("POST", f"/issues/{issue_number}/comments", json={"body": body})
+
+    def delete_comment(self, comment_id: int) -> None:
+        """Delete a comment. One that is already gone is fine."""
+        self._request("DELETE", f"/issues/comments/{comment_id}", allow=(404,))
 
     def update_comment(self, comment_id: int, body: str) -> None:
         """Replace the text of an existing comment."""

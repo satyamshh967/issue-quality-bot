@@ -21,7 +21,7 @@ LABELS = {  # name -> (color, description), used when the bot has to create the 
     READY: ("0e8a16", "The bug report has everything needed for triage"),
 }
 SKIP_LABELS = {"question", "enhancement", "documentation"}  # not bug reports
-ACTIONS = {"opened", "edited"}
+ACTIONS = {"opened", "edited", "labeled"}
 
 
 def handle_event(event: dict[str, Any], client: GitHubClient) -> str:
@@ -30,8 +30,9 @@ def handle_event(event: dict[str, Any], client: GitHubClient) -> str:
     Returns a one-line summary of what happened, for the log.
     """
     issue = event.get("issue")
-    if event.get("action") not in ACTIONS or not isinstance(issue, dict):
-        return f"Skipped: not an opened/edited issue event (action={event.get('action')!r})"
+    action = event.get("action")
+    if action not in ACTIONS or not isinstance(issue, dict):
+        return f"Skipped: not an opened, edited or labeled issue event (action={action!r})"
     number = issue.get("number")
     if not isinstance(number, int):
         return "Skipped: the event has no issue number"
@@ -42,9 +43,22 @@ def handle_event(event: dict[str, Any], client: GitHubClient) -> str:
         return f"Skipped #{number}: the issue is {issue.get('state')}"
     payload_labels = {label.get("name", "").lower() for label in issue.get("labels") or []}
     if skip := sorted(SKIP_LABELS & payload_labels):
-        return f"Skipped #{number}: labeled {', '.join(skip)}, so not a bug report"
+        # Not a bug report (any more): make sure nothing of the bot's is left on it.
+        removed = _step_back(number, client)
+        done = f"; removed the bot's {' and '.join(removed)}" if removed else ""
+        return f"Skipped #{number}: labeled {', '.join(skip)}, so not a bug report{done}"
+    if action == "labeled":
+        return f"Skipped #{number}: the label {(event.get('label') or {}).get('name')!r} changes nothing"
 
     result = check_issue(issue.get("title"), issue.get("body"))
+    # Fresh, not from the payload: that is a snapshot from when the event fired, and a run for an
+    # earlier edit may have changed the labels since. Lowercase -> name as written ("Needs-Info").
+    labels = {name.lower(): name for name in client.get_labels(number)}
+    add, remove = (READY, NEEDS_INFO) if result.passed else (NEEDS_INFO, READY)
+    if remove in labels and not client.labeled_by_bot(number, labels[remove]):
+        # A person set the opposite label by hand: their call wins over the heuristic.
+        return f"Skipped #{number}: {labels[remove]!r} was added by a person, so the bot leaves this issue alone"
+
     body = build_comment(result)
     comment = client.find_bot_comment(number)
     if comment is None:
@@ -53,10 +67,6 @@ def handle_event(event: dict[str, Any], client: GitHubClient) -> str:
     elif (comment.get("body") or "").replace("\r\n", "\n") != body:
         client.update_comment(comment["id"], body)
 
-    # Fresh, not from the payload: that is a snapshot from when the event fired, and a run for an
-    # earlier edit may have changed the labels since. Lowercase -> name as written ("Needs-Info").
-    labels = {name.lower(): name for name in client.get_labels(number)}
-    add, remove = (READY, NEEDS_INFO) if result.passed else (NEEDS_INFO, READY)
     if add not in labels:
         client.ensure_label(add, *LABELS[add])
         client.add_labels(number, [add])
@@ -64,6 +74,21 @@ def handle_event(event: dict[str, Any], client: GitHubClient) -> str:
         client.remove_label(number, labels[remove])
 
     return f"Checked #{number}: missing {', '.join(result.missing) or 'nothing'} -> {add}"
+
+
+def _step_back(number: int, client: GitHubClient) -> list[str]:
+    """Remove the bot's comment and labels from an issue that isn't a bug report. Returns what went."""
+    removed = []
+    comment = client.find_bot_comment(number)
+    if comment is not None:
+        client.delete_comment(comment["id"])
+        removed.append("comment")
+    labels = {name.lower(): name for name in client.get_labels(number)}
+    for ours in (NEEDS_INFO, READY):
+        if ours in labels and client.labeled_by_bot(number, labels[ours]):  # never a person's
+            client.remove_label(number, labels[ours])
+            removed.append(f"label {labels[ours]}")
+    return removed
 
 
 def main() -> int:
@@ -86,6 +111,9 @@ def main() -> int:
     except requests.RequestException as error:
         response = error.response
         status = response.status_code if response is not None else None
+        if status in (404, 410):  # deleted (e.g. spam) or transferred before this run started
+            print(f"::warning::The issue is gone (HTTP {status}), probably deleted or transferred. Nothing to do.")
+            return 0
         hint = " Check that the workflow has 'permissions: issues: write'." if status in (401, 403) else ""
         said = f" GitHub said: {response.text[:300]}" if response is not None and response.text else ""
         print(f"::error::GitHub API request failed: {error}.{hint}{said}")

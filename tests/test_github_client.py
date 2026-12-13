@@ -69,6 +69,26 @@ def test_ignores_other_bots_and_deleted_users(api: responses.RequestsMock, clien
     assert client.find_bot_comment(1) is None
 
 
+def test_never_picks_another_apps_comment_that_quotes_the_marker(
+    api: responses.RequestsMock, client: GitHubClient
+) -> None:
+    other_app = {"login": "triage-helper[bot]", "type": "Bot"}
+    api.get(f"{REPO}/issues/1/comments", json=[{"id": 5, "body": f"Quoting: {MARKER}", "user": other_app}])
+    assert client.find_bot_comment(1) is None
+
+
+def test_recognizes_github_actions_by_app_when_the_login_differs(
+    api: responses.RequestsMock, client: GitHubClient
+) -> None:
+    # In case GitHub Enterprise Server names the Actions bot differently.
+    comment = {
+        "id": 5, "body": MARKER, "user": {"login": "actions[bot]", "type": "Bot"},
+        "performed_via_github_app": {"slug": "github-actions"},
+    }
+    api.get(f"{REPO}/issues/1/comments", json=[comment])
+    assert client.find_bot_comment(1) == comment
+
+
 def test_follows_pagination(api: responses.RequestsMock, client: GitHubClient) -> None:
     page2 = f"{REPO}/issues/1/comments?per_page=100&page=2"
     api.get(
@@ -105,6 +125,27 @@ def test_update_comment(api: responses.RequestsMock, client: GitHubClient) -> No
         json={},
     )
     client.update_comment(7, "new")
+
+
+def test_delete_comment_tolerates_one_already_gone(api: responses.RequestsMock, client: GitHubClient) -> None:
+    api.delete(f"{REPO}/issues/comments/7", status=204)
+    api.delete(f"{REPO}/issues/comments/8", status=404)
+    client.delete_comment(7)
+    client.delete_comment(8)
+
+
+def test_retries_a_brief_outage_on_reads(api: responses.RequestsMock, client: GitHubClient) -> None:
+    api.get(f"{REPO}/issues/1/comments", status=503)
+    api.get(f"{REPO}/issues/1/comments", json=[])
+    assert client.find_bot_comment(1) is None
+    assert len(api.calls) == 2
+
+
+def test_never_retries_posting_a_comment(api: responses.RequestsMock, client: GitHubClient) -> None:
+    api.post(f"{REPO}/issues/1/comments", status=502)
+    with pytest.raises(requests.HTTPError):
+        client.create_comment(1, "hi")
+    assert len(api.calls) == 1  # a retry could post the comment twice
 
 
 def test_errors_are_raised_for_the_caller_to_log(
@@ -158,6 +199,27 @@ def test_get_labels_returns_current_names(api: responses.RequestsMock, client: G
         json=[{"name": "bug"}, {"name": "Needs-Info"}],
     )
     assert client.get_labels(3) == ["bug", "Needs-Info"]
+
+
+def labeled(name: str, actor: dict[str, str]) -> dict[str, object]:
+    return {"event": "labeled", "label": {"name": name}, "actor": actor}
+
+
+@pytest.mark.parametrize(
+    ("events", "expected"),
+    [
+        ([labeled("needs-info", BOT)], True),
+        ([labeled("needs-info", HUMAN)], False),
+        ([labeled("needs-info", BOT), {"event": "unlabeled"}, labeled("Needs-Info", HUMAN)], False),
+        ([labeled("needs-info", HUMAN), labeled("bug", BOT), labeled("NEEDS-INFO", BOT)], True),
+        ([labeled("bug", BOT)], False),  # never added: treat it as a person's, leave it alone
+    ],
+)
+def test_labeled_by_bot_looks_at_who_added_it_last(
+    api: responses.RequestsMock, client: GitHubClient, events: list[object], expected: bool
+) -> None:
+    api.get(f"{REPO}/issues/3/events", json=events)
+    assert client.labeled_by_bot(3, "needs-info") is expected
 
 
 def test_add_labels(api: responses.RequestsMock, client: GitHubClient) -> None:
