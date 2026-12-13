@@ -1,0 +1,16 @@
+# Keeps the SHA-pinned actions and the hash-locked action dependencies up to date. The cooldown
+# lets a new release age a week first, so a compromised one is usually caught before it lands.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7

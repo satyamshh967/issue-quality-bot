@@ -5,26 +5,35 @@ author: Satyam Sharma
 runs:
   using: composite
   steps:
-    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+    # update-environment: false keeps this Python and its packages out of the rest of your job.
+    - id: python
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
         python-version: "3.12"
+        update-environment: false
 
     # Values go through env vars, never pasted into the script with ${{ }}.
     - name: Install pinned dependencies
       shell: bash
       env:
         ACTION_PATH: ${{ github.action_path }}
+        PYTHON: ${{ steps.python.outputs.python-path }}
+        DEPS: ${{ runner.temp }}/issue-quality-bot-deps
       run: >-
-        python -m pip install --quiet --disable-pip-version-check --no-deps --only-binary=:all:
-        --require-hashes -r "$ACTION_PATH/action-requirements.txt"
+        "$PYTHON" -m pip install --quiet --disable-pip-version-check --no-deps --only-binary=:all:
+        --require-hashes --target "$DEPS" -r "$ACTION_PATH/action-requirements.txt"
 
     # The issue title and body are read from the event file inside Python, so untrusted text never
-    # reaches the shell.
+    # reaches the shell. The code runs from the checkout: no package build step.
     - name: Check the issue
       shell: bash
       env:
-        # Always the job's own token: the bot finds its comment by author type "Bot", which a
-        # personal token would break (a new comment on every edit). The job needs `issues: write`.
+        # Always the job's own token: the bot recognizes its comment as written by GitHub Actions,
+        # which a personal token would break (a new comment on every edit). Needs `issues: write`.
         GITHUB_TOKEN: ${{ github.token }}
-        PYTHONPATH: ${{ github.action_path }}/src # run from the checkout: no package build step
-      run: python -m issue_quality_bot.main
+        ACTION_PATH: ${{ github.action_path }}
+        PYTHON: ${{ steps.python.outputs.python-path }}
+        DEPS: ${{ runner.temp }}/issue-quality-bot-deps
+      run: |
+        sep=":"; if [ "$RUNNER_OS" = "Windows" ]; then sep=";"; fi
+        PYTHONPATH="$ACTION_PATH/src$sep$DEPS" "$PYTHON" -m issue_quality_bot.main

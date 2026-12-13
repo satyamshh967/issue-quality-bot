@@ -2,18 +2,22 @@ name: Issue check
 
 on:
   issues:
-    types: [opened, edited]
+    types: [opened, edited, labeled]
 
 permissions: {} # deny everything by default; the job below asks for only what it needs
 
-# One run per issue at a time. Without this, two quick edits could both find no bot comment
-# and post two comments.
-concurrency:
-  group: issue-check-${{ github.event.issue.number }}
-  cancel-in-progress: false
-
 jobs:
   check:
+    # Labels matter only when they mark the issue as not a bug: the bot then removes its comment
+    # and labels. Expression string comparisons ignore case, so "Question" matches too.
+    if: >-
+      github.event.action != 'labeled' ||
+      contains(fromJSON('["question", "enhancement", "documentation"]'), github.event.label.name)
+    # One run per issue at a time, so two quick edits can't both post a comment. Job-level, so a
+    # skipped label event never takes a queued edit's place.
+    concurrency:
+      group: issue-check-${{ github.event.issue.number }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
