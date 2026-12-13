@@ -153,12 +153,15 @@ _EVIDENCE = _ci(
     r"|https?://github\.com/user-attachments/"  # drag-and-drop uploads
     r"|\b\w*(?:error|exception):|Traceback \(most recent call last\)|\bpanic:"
     r"|^[ \t]+at [\w.$<>]+ ?\(.*:\d+"  # JS / Java stack frame
-    r"|(?-i:\b(?:ERROR|FATAL)\b)|\bexit(?:ed)? (?:with )?(?:code|status) \d+|\bsegmentation fault\b"
+    r"|(?-i:\b(?:ERROR|FATAL)\b)|\bexit(?:s|ed)?(?: with)?(?: code| status)? \d+\b|\bsegmentation fault\b"
+    r"|(?-i:\bE(?:PERM|NOENT|ACCES|EXIST|CONNREFUSED|CONNRESET|ADDRINUSE|TIMEDOUT)\b)"  # OS error codes
 )
 
 # Each check needs every one of its parts; a part is (heading pattern, free-text pattern).
 _RULES: dict[Check, tuple[tuple[re.Pattern[str], re.Pattern[str]], ...]] = {
-    Check.STEPS_TO_REPRODUCE: ((_ci(r"reproduc|\brepro\b|\bsteps?\b|what did you do"), _STEPS),),
+    Check.STEPS_TO_REPRODUCE: (
+        (_ci(r"reproduc|\brepro\b|\bsteps?\b|what did you do|test ?case|\bgist\b|fiddle|playground"), _STEPS),
+    ),
     Check.EXPECTED_VS_ACTUAL: (
         (_ci(r"expect"), _EXPECTED),
         (

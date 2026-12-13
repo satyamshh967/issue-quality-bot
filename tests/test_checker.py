@@ -77,6 +77,7 @@ def test_complete_issue_passes() -> None:
         "```python\nimport subprocess\nsubprocess.run(['ls'], timeout=float('inf'))\n```",
         "<details><summary>Reproducer</summary>\n\nsee the attached zip\n</details>",
         "### What did you do?\nRan `go test ./...` on NetBSD.",
+        "### Testcase Gist URL\nhttps://gist.github.com/5042e7e0b320461ca0bb86908239bd5b",
     ],
 )
 def test_steps_found(body: str) -> None:
@@ -92,6 +93,7 @@ def test_steps_found(body: str) -> None:
         "It crashes sometimes.",
         "```shell\n$ npm start\nError: boom\n```",  # log-style block, not a reproducer
         "```\nplain output\n```",
+        "### Testcase Gist URL\n_No response_",
     ],
 )
 def test_steps_missing(body: str) -> None:
@@ -187,6 +189,8 @@ def test_environment_missing(body: str) -> None:
         "    at render (app.js:10:5)",
         "The process exited with code 137.",
         "ERROR [main] connection lost",
+        "fs.rmSync fails with: EPERM, Permission denied",
+        "the shell splits the path and `node` exits 1",
     ],
 )
 def test_evidence_found(body: str) -> None:
@@ -199,6 +203,7 @@ def test_evidence_found(body: str) -> None:
         "```\n\n```\nThanks!",  # empty code block
         "I run `npm start` and it errors.",  # inline code is a command, not evidence
         "I get an error.",
+        "EVERY time I press EXIT it closes.",  # capitals that aren't error codes
         "## Screenshots\nIf applicable, add screenshots to help explain your problem.",
         "## Screenshots\nN/A",
         "### Logs\nnone",
