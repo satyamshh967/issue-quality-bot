@@ -56,6 +56,14 @@ These tests ran after the last fixes. The full suite above passed again, 11/11
 | A vague report is labeled `question` afterwards | [#16](https://github.com/satyamshh967/issue-quality-bot/issues/16) | ✅ the bot deletes its comment and removes `needs-info` |
 | An issue is deleted after its run has started | (deleted) | ✅ the run ends green with `The issue is gone (HTTP 410)... Nothing to do.` |
 
+## Installed from the v1.0.0 release
+
+The workflow was temporarily replaced with the README's install snippet, verbatim, so GitHub
+downloaded the action from `satyamshh967/issue-quality-bot@v1`, with no checkout and only
+`issues: write`. On [#31](https://github.com/satyamshh967/issue-quality-bot/issues/31), the vague
+report got one comment and `needs-info`. After the reporter fixed it, the same comment became the
+thank-you and the label switched to `ready-for-triage`. ✅
+
 ## Other checks
 
 | Check | Tool | Result |
