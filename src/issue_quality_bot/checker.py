@@ -9,6 +9,9 @@ Each piece of information is found in one of two ways:
 
 Template filler (HTML comments, "_No response_", GitHub's default-template placeholders, empty
 code blocks) is removed first, so an untouched template never passes.
+
+Evidence is not needed for a behaviour bug that has steps and expected vs actual and mentions no
+error or crash: for those, the description is the evidence.
 """
 
 import re
@@ -134,7 +137,12 @@ _STEPS = _ci(
     r"|^ {0,3}(?:`{3,}|~{3,})[ \t]*(?!(?:text|txt|log|logs|console|output|plaintext"
     r"|shell|sh|bash|zsh|powershell|pwsh|cmd|bat|diff)\b)[a-z]"
 )
-_EXPECTED = _ci(r"\bexpect(?:s|ed|ing|ation)?\b|\bshould\b|\bsupposed to\b")
+_EXPECTED = _ci(
+    r"\bexpect(?:s|ed|ing|ation)?\b|\bshould\b|\bsupposed to\b"
+    # What it did before, or does elsewhere, is the expected behaviour of a regression.
+    r"|\bregress(?:ion|ed|es)?\b|\bused to (?:work|be)\b|\bworked (?:fine|correctly|before|in|on|with)\b"
+    r"|\bthis works\b|\bworks (?:fine|correctly|as expected) (?:in|on|with)\b|\b(?:is|are|was) not affected\b"
+)
 _ACTUAL = _ci(
     r"\bactual\b|\binstead\b|\bgot\b|\bobserved\b|\bwhat happen(?:s|ed)\b|\bcurrent behaviou?r\b"
     r"|\bresults? in\b|\bi (?:get|see|saw)\b|\bi'?m (?:getting|seeing)\b"
@@ -147,8 +155,16 @@ _ENVIRONMENT = _ci(
     r"|node(?:\.?js)?|python|java|jdk|dotnet|ruby|php|deno|bun|golang|rustc|kotlin|swift)\b"
     r"|(?<!\w)\.net\b|\bversion\s*:?\s*v?\d|\bv\d+(?:\.\d+)+\b|\b\d+\.\d+\.\d+\b"
 )
+# Words that mean error output exists, so a behaviour description alone isn't evidence enough.
+_ERRORISH = _ci(
+    r"\b(?:crash\w*|errors?|exceptions?|panic\w*|traceback|stack ?trace|segfault\w*|segmentation fault"
+    r"|fatal|abort(?:s|ed)?|core dump\w*)\b"
+)
 _EVIDENCE = _ci(
     r"^ {0,3}(?:`{3,}+|~{3,}+)[^\n]*\n\s*\S"  # code block with content (empty ones were removed)
+    # Indented code block: after a blank line that follows plain text, not a list item (whose
+    # indented lines just continue the item).
+    r"|^(?![ \t]*(?:[-*+]|\d+[.)])[ \t])[^ \t\n][^\n]*\n(?:[ \t]*+\n)+(?: {4}|\t)[ \t]*+\S"
     r"|!\[[^\]\n]{0,500}\]\(|<img\b|https?://\S{1,500}?\.(?:png|jpe?g|gif|webp)\b"  # images
     r"|https?://github\.com/user-attachments/"  # drag-and-drop uploads
     r"|\b\w*(?:error|exception):|Traceback \(most recent call last\)|\bpanic:"
@@ -210,7 +226,10 @@ def check_issue(title: str | None, body: str | None) -> CheckResult:
     """
     sections, text = _parse(_clean(body or ""))
     text = f"{title or ''}\n{text}"
-    present = tuple(
-        check for check in Check if all(_found(h, s, sections, text) for h, s in _RULES[check])
-    )
+    found = {check for check in Check if all(_found(h, s, sections, text) for h, s in _RULES[check])}
+    # A behaviour bug fully told by steps and expected vs actual needs no error output, unless it
+    # mentions an error or crash: then that output is what maintainers need most.
+    if {Check.STEPS_TO_REPRODUCE, Check.EXPECTED_VS_ACTUAL} <= found and not _ERRORISH.search(text):
+        found.add(Check.EVIDENCE)
+    present = tuple(check for check in Check if check in found)
     return CheckResult(present=present, missing=tuple(c for c in Check if c not in present))

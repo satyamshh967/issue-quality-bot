@@ -121,6 +121,9 @@ def test_steps_missing(body: str) -> None:
         # Go-style and Node-style issue templates
         "### What did you see happen?\nA panic.\n### What did you expect to see?\nNo panic.",
         "### What is the expected behavior?\nIt resolves.\n### What do you see instead?\nIt hangs.",
+        "It used to work in v1.2, but now I get a blank page.",  # regression: before = expected
+        "This works...\n```js\nf(1)\n```\n...but this fails:\n```js\nf(2)\n```",
+        "Regression since 2.0: the button shows the wrong label instead of Save.",
     ],
 )
 def test_expected_vs_actual_found(body: str) -> None:
@@ -133,6 +136,7 @@ def test_expected_vs_actual_found(body: str) -> None:
         "### Expected behavior\nSaves.",  # only half of it
         "It crashes when I click save.",
         "### Expected behavior\n\n### Actual behavior\n_No response_",
+        "I worked around it by restarting, but it shows a blank page.",  # no expectation stated
     ],
 )
 def test_expected_vs_actual_missing(body: str) -> None:
@@ -211,6 +215,44 @@ def test_evidence_found(body: str) -> None:
 )
 def test_evidence_missing(body: str) -> None:
     assert Check.EVIDENCE in missing(body)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "Running it prints:\n\n    {\"status\": 500, \"detail\": null}\n\nThen it stops.",
+        "The config:\n\n\tcommand = node $DIR/app.js",
+    ],
+)
+def test_indented_code_block_is_evidence(body: str) -> None:
+    assert Check.EVIDENCE not in missing(body)
+
+
+@pytest.mark.parametrize(
+    "body",
+    ["1. Open the app\n\n    Then wait a minute.", "- one item\n\n    more about that item"],
+)
+def test_indented_list_continuation_is_not_evidence(body: str) -> None:
+    assert Check.EVIDENCE in missing(body)
+
+
+UI_BUG = "1. Open two tabs\n2. Right-click the inactive tab\n\nExpected: it is duplicated.\nActual: the active tab is duplicated instead."
+
+
+def test_behavior_bug_with_steps_and_expected_vs_actual_needs_no_error_output() -> None:
+    assert Check.EVIDENCE not in missing(UI_BUG)
+
+
+@pytest.mark.parametrize(
+    ("body", "title"),
+    [
+        (UI_BUG.replace("instead.", "instead, then the app crashes."), ""),  # crash: output needed
+        (UI_BUG, "Error when duplicating a tab"),  # the title counts too
+        ("1. Open two tabs\n2. Right-click the inactive tab", ""),  # no expected vs actual
+    ],
+)
+def test_evidence_still_needed_for_errors_or_incomplete_reports(body: str, title: str) -> None:
+    assert Check.EVIDENCE in missing(body, title=title)
 
 
 # --- markdown structure -----------------------------------------------------------------------
