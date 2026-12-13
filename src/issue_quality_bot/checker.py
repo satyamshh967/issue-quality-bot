@@ -156,7 +156,9 @@ _ENVIRONMENT = _ci(
     r"|(?<!\w)\.net\b|\bversion\s*:?\s*v?\d|\bv\d+(?:\.\d+)+\b|\b\d+\.\d+\.\d+\b"
 )
 # Words that mean error output exists, so a behaviour description alone isn't evidence enough.
+# Negated mentions ("no error is shown", "doesn't crash") don't count.
 _ERRORISH = _ci(
+    r"(?<!\bno )(?<!\bany )(?<!\bwithout )(?<!\bnot )(?<!\bnever )(?<!n't )(?<!\bzero )"
     r"\b(?:crash\w*|errors?|exceptions?|panic\w*|traceback|stack ?trace|segfault\w*|segmentation fault"
     r"|fatal|abort(?:s|ed)?|core dump\w*)\b"
 )

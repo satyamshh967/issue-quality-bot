@@ -239,8 +239,16 @@ def test_indented_list_continuation_is_not_evidence(body: str) -> None:
 UI_BUG = "1. Open two tabs\n2. Right-click the inactive tab\n\nExpected: it is duplicated.\nActual: the active tab is duplicated instead."
 
 
-def test_behavior_bug_with_steps_and_expected_vs_actual_needs_no_error_output() -> None:
-    assert Check.EVIDENCE not in missing(UI_BUG)
+@pytest.mark.parametrize(
+    ("body", "title"),
+    [
+        (UI_BUG, ""),
+        (UI_BUG + "\nNo error is shown and it doesn't crash.", ""),  # negated: still no output to ask for
+        (UI_BUG, "UI bug, no error output"),  # seen live: this title once made the bot ask for output
+    ],
+)
+def test_behavior_bug_with_steps_and_expected_vs_actual_needs_no_error_output(body: str, title: str) -> None:
+    assert Check.EVIDENCE not in missing(body, title=title)
 
 
 @pytest.mark.parametrize(
