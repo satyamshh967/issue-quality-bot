@@ -1,7 +1,13 @@
-# Exact versions installed by action.yml, so a new upstream release never runs with your token
-# unreviewed. Update together with pyproject.toml.
-certifi==2026.11.20
-charset-normalizer==3.5.3
-idna==3.22
-requests==2.34.2
-urllib3==2.8.0
+# Exact, hash-checked dependencies that action.yml installs, so a new or tampered upstream release
+# never runs next to your token. Pure-Python wheels only, so no build tools are downloaded.
+# Update together with pyproject.toml (hashes: https://pypi.org/project/<name>/<version>/#files).
+certifi==2026.11.20 \
+    --hash=sha256:7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f
+charset-normalizer==3.5.3 \
+    --hash=sha256:96e268b0cbda016ac519513294fcd17032264085b600abaac58b93049477e132
+idna==3.22 \
+    --hash=sha256:31a31af1332d71003834bba75d6ace36b5c68932a27e803d745d3fb0e78988e4
+requests==2.34.2 \
+    --hash=sha256:2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0
+urllib3==2.8.0 \
+    --hash=sha256:0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3
