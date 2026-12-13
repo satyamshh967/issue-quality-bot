@@ -73,6 +73,9 @@ def test_complete_issue_passes() -> None:
         "1. Open the app\n2. Click save",
         "1) Open the app\n\n2) Click save",
         "To reproduce, start the server and open /health.",
+        "```python\nimport subprocess\nsubprocess.run(['ls'], timeout=float('inf'))\n```",
+        "<details><summary>Reproducer</summary>\n\nsee the attached zip\n</details>",
+        "### What did you do?\nRan `go test ./...` on NetBSD.",
     ],
 )
 def test_steps_found(body: str) -> None:
@@ -86,6 +89,8 @@ def test_steps_found(body: str) -> None:
         "## Steps to reproduce\n<!-- Please list the steps -->\n## Expected\nIt works.",
         "1. Only one step",
         "It crashes sometimes.",
+        "```shell\n$ npm start\nError: boom\n```",  # log-style block, not a reproducer
+        "```\nplain output\n```",
     ],
 )
 def test_steps_missing(body: str) -> None:
@@ -103,6 +108,16 @@ def test_steps_missing(body: str) -> None:
         "## Expected vs actual\nSaves fine / crashes.",
         "It should save the file, but it crashes instead.",
         "I expected a 200 response but got a 500.",
+        "Running `deno check` results in a type error. It should pass.",
+        # A lead-in sentence ending in ":" must not empty the section it sits in.
+        "## Expected Behaviour\nin Node.js the above code prints:\n```\nENODATA\n```\n"
+        "## Actual Behaviour\nin Deno it prints:\n```\nENOTFOUND\n```",
+        "### Actual behavior\nThe console output:\n```\nboom\n```\n### Expected behavior\nNo error.",
+        "Output:\n```\nLegend: ...\n```\nExpected output:\n```\n(no legend)\n```",
+        "I should get a status of 200.\n\nI get a status code of 407.",
+        # Go-style and Node-style issue templates
+        "### What did you see happen?\nA panic.\n### What did you expect to see?\nNo panic.",
+        "### What is the expected behavior?\nIt resolves.\n### What do you see instead?\nIt hangs.",
     ],
 )
 def test_expected_vs_actual_found(body: str) -> None:
@@ -146,6 +161,8 @@ def test_environment_found(body: str) -> None:
         "Happens in an edge case with empty lists.",  # "edge" alone is not the browser
         "## Environment\n<!-- OS, version, browser -->",
         "- OS: [e.g. iOS]",
+        "### Installed Versions\n<details>\n\nReplace this line with the output of "
+        "pd.show_versions()\n\n</details>",
     ],
 )
 def test_environment_missing(body: str) -> None:
@@ -182,6 +199,8 @@ def test_evidence_found(body: str) -> None:
         "I run `npm start` and it errors.",  # inline code is a command, not evidence
         "I get an error.",
         "## Screenshots\nIf applicable, add screenshots to help explain your problem.",
+        "## Screenshots\nN/A",
+        "### Logs\nnone",
     ],
 )
 def test_evidence_missing(body: str) -> None:

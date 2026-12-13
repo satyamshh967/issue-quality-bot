@@ -40,21 +40,22 @@ class CheckResult:
 
 # --- cleaning ---------------------------------------------------------------------------------
 
-_HTML_COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.S)
+# HTML comments (template hints) and <details>/<summary> wrappers (their text is kept).
+_HTML_NOISE = re.compile(r"<!--.*?(?:-->|\Z)|</?(?:details|summary)\b[^>]*>", re.S | re.I)
 # Lines from GitHub's default bug template and issue forms that mean "not filled in".
 _PLACEHOLDER = re.compile(
     r"^.*(?:\[e\.?g\.?[,\s]|'\.{3,}'|a clear and concise description"
     r"|if applicable, add screenshots|add any other context about the problem"
-    r"|steps to reproduce the behaviou?r).*$"
+    r"|steps to reproduce the behaviou?r|replace this line).*$"
     r"|^[ \t]*\d+[.)][ \t]*see error\.?[ \t]*$"
-    r"|^[ \t]*_no response_[ \t]*$",
+    r"|^[ \t]*(?:_no response_|n/?a|none|nothing|idk|tbd|todo|-+)[ \t]*\.?[ \t]*$",
     re.I | re.M,
 )
 _EMPTY_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})[^\n]*\n(?:[ \t]*\n)*? {0,3}\1[ \t]*$", re.M)
 
 
 def _clean(body: str) -> str:
-    text = _HTML_COMMENT.sub("", body.replace("\r\n", "\n"))
+    text = _HTML_NOISE.sub("", body.replace("\r\n", "\n"))
     return _EMPTY_FENCE.sub("", _PLACEHOLDER.sub("", text))
 
 
@@ -63,7 +64,7 @@ def _clean(body: str) -> str:
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 _ATX_HEADING = re.compile(r"^ {0,3}#{1,6}[ \t]+(.*?)[ \t#]*$")
 _BOLD_HEADING = re.compile(r"^[ \t]*(\*\*|__)(.+?)\1[ \t]*:?[ \t]*$")
-# "Label: value", optionally bulleted or bold: "- **OS:** Windows". An empty value makes it a heading.
+# "Label: value", optionally bulleted or bold: "- **OS:** Windows" or "Steps to reproduce:".
 _LABEL = re.compile(
     r"^[ \t]*(?:[-*+][ \t]+)?(?:\*\*|__)?([A-Za-z][\w /&'.-]{0,40}?)(?:\*\*|__)?[ \t]*:(?:\*\*|__)?[ \t]*(.*)$"
 )
@@ -74,19 +75,24 @@ def _heading(line: str) -> str | None:
         return m[1]
     if m := _BOLD_HEADING.match(line):
         return m[2]
-    if (m := _LABEL.match(line)) and not m[2]:
-        return m[1]
     return None
+
+
+def _is_known_heading(text: str) -> bool:
+    return any(heading.search(text) for parts in _RULES.values() for heading, _ in parts)
 
 
 def _parse(text: str) -> tuple[list[tuple[str, str]], str]:
     """Split markdown into (heading, content) pairs, plus all text that isn't a heading.
 
+    `#` lines and bold-only lines are headings. A "Label:" line is a heading only if the label
+    is one we look for ("Steps to reproduce:"), so lead-ins like "the code prints:" stay text.
     An inline "Label: value" line stays in the text and also becomes its own tiny section, so
     "OS: Windows 11" counts like a heading. Lines inside code blocks are never headings.
     """
     sections: list[tuple[str, list[str]]] = [("", [])]
     inline: list[tuple[str, str]] = []
+    free: list[str] = []
     fence = ""
     for line in text.split("\n"):
         if fence:
@@ -97,12 +103,20 @@ def _parse(text: str) -> tuple[list[tuple[str, str]], str]:
         elif (heading := _heading(line)) is not None:
             sections.append((heading, []))
             continue
-        elif m := _LABEL.match(line):
+        elif (m := _LABEL.match(line)) and not m[2]:
+            if _is_known_heading(m[1]):
+                # Also kept in the section above, so "The console output:" under "### Actual"
+                # doesn't leave that section looking empty.
+                sections[-1][1].append(line)
+                sections.append((m[1], []))
+                continue
+        elif m:
             inline.append((m[1], m[2]))
         sections[-1][1].append(line)
+        free.append(line)
 
     pairs = [(heading, "\n".join(lines)) for heading, lines in sections] + inline
-    return pairs, "\n".join(line for _, lines in sections for line in lines)
+    return pairs, "\n".join(free)
 
 
 # --- rules ------------------------------------------------------------------------------------
@@ -114,11 +128,16 @@ def _ci(pattern: str) -> re.Pattern[str]:
 
 _STEPS = _ci(
     r"^[ \t]*\d+[.)][ \t]+\S.*\n(?:[ \t]*\n)*[ \t]*\d+[.)][ \t]+\S"  # numbered list, 2+ items
-    r"|\b(?:steps? to repro(?:duce)?|how to reproduce|to reproduce|repro(?:duction)? steps)\b"
+    r"|\b(?:steps? to repro(?:duce)?|how to reproduce|to reproduce|repro(?:duction)? steps"
+    r"|reproducer|reproducible example|minimal (?:reproducible )?example)\b"
+    # A code snippet in a programming language is a reproducer; log-style blocks are not.
+    r"|^ {0,3}(?:`{3,}|~{3,})[ \t]*(?!(?:text|txt|log|logs|console|output|plaintext"
+    r"|shell|sh|bash|zsh|powershell|pwsh|cmd|bat|diff)\b)[a-z]"
 )
 _EXPECTED = _ci(r"\bexpect(?:s|ed|ing|ation)?\b|\bshould\b|\bsupposed to\b")
 _ACTUAL = _ci(
     r"\bactual\b|\binstead\b|\bgot\b|\bobserved\b|\bwhat happen(?:s|ed)\b|\bcurrent behaviou?r\b"
+    r"|\bresults? in\b|\bi (?:get|see|saw)\b|\bi'?m (?:getting|seeing)\b"
     r"|\bbut\b[^\n]{0,60}?\b(?:get|gets|see|saw|shows?|showed|returns?|returned|throws?|threw"
     r"|crash(?:es|ed)?|fails?|failed|hangs?|freezes?|errors?)\b"
 )
@@ -139,10 +158,17 @@ _EVIDENCE = _ci(
 
 # Each check needs every one of its parts; a part is (heading pattern, free-text pattern).
 _RULES: dict[Check, tuple[tuple[re.Pattern[str], re.Pattern[str]], ...]] = {
-    Check.STEPS_TO_REPRODUCE: ((_ci(r"reproduc|\brepro\b|\bsteps?\b"), _STEPS),),
+    Check.STEPS_TO_REPRODUCE: ((_ci(r"reproduc|\brepro\b|\bsteps?\b|what did you do"), _STEPS),),
     Check.EXPECTED_VS_ACTUAL: (
         (_ci(r"expect"), _EXPECTED),
-        (_ci(r"actual|current|what happen|observed|descri(?:be|ption)|problem"), _ACTUAL),
+        (
+            _ci(
+                r"actual"  # "Output" under "Expected output" is not the actual behaviour
+                r"|^(?!.*expect).*(?:current|happen|instead|\bsee\b|\bsaw\b|observed|descri(?:be|ption)"
+                r"|problem|output|result)"
+            ),
+            _ACTUAL,
+        ),
     ),
     Check.ENVIRONMENT: (
         (
