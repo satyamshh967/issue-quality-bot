@@ -41,7 +41,7 @@ class CheckResult:
 # --- cleaning ---------------------------------------------------------------------------------
 
 # HTML comments (template hints) and <details>/<summary> wrappers (their text is kept).
-_HTML_NOISE = re.compile(r"<!--.*?(?:-->|\Z)|</?(?:details|summary)\b[^>]*>", re.S | re.I)
+_HTML_NOISE = re.compile(r"<!--.*?(?:-->|\Z)|</?(?:details|summary)\b[^>]{0,500}>", re.S | re.I)
 # Lines from GitHub's default bug template and issue forms that mean "not filled in".
 _PLACEHOLDER = re.compile(
     r"^.*(?:\[e\.?g\.?[,\s]|'\.{3,}'|a clear and concise description"
@@ -51,7 +51,7 @@ _PLACEHOLDER = re.compile(
     r"|^[ \t]*(?:_no response_|n/?a|none|nothing|idk|tbd|todo|-+)[ \t]*\.?[ \t]*$",
     re.I | re.M,
 )
-_EMPTY_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})[^\n]*\n(?:[ \t]*\n)*? {0,3}\1[ \t]*$", re.M)
+_EMPTY_FENCE = re.compile(r"^ {0,3}(`{3,}+|~{3,}+)[^\n]*\n(?:[ \t]*\n)*? {0,3}\1[ \t]*$", re.M)
 
 
 def _clean(body: str) -> str:
@@ -148,8 +148,8 @@ _ENVIRONMENT = _ci(
     r"|(?<!\w)\.net\b|\bversion\s*:?\s*v?\d|\bv\d+(?:\.\d+)+\b|\b\d+\.\d+\.\d+\b"
 )
 _EVIDENCE = _ci(
-    r"^ {0,3}(?:`{3,}|~{3,})[^\n]*\n\s*\S"  # code block with content (empty ones were removed)
-    r"|!\[[^\]]*\]\(\S+?\)|<img\b|https?://\S+\.(?:png|jpe?g|gif|webp)\b"  # images
+    r"^ {0,3}(?:`{3,}+|~{3,}+)[^\n]*\n\s*\S"  # code block with content (empty ones were removed)
+    r"|!\[[^\]\n]{0,500}\]\(|<img\b|https?://\S{1,500}?\.(?:png|jpe?g|gif|webp)\b"  # images
     r"|https?://github\.com/user-attachments/"  # drag-and-drop uploads
     r"|\b\w*(?:error|exception):|Traceback \(most recent call last\)|\bpanic:"
     r"|^[ \t]+at [\w.$<>]+ ?\(.*:\d+"  # JS / Java stack frame

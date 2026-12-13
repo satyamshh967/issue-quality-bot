@@ -217,8 +217,9 @@ def test_lines_inside_code_blocks_are_not_headings() -> None:
     assert Check.ENVIRONMENT not in missing(body)
 
 
-def test_huge_single_word_body_is_fast() -> None:
-    # Regression: an unanchored \w* scan made a 60 KB one-word body take ~11 s.
+@pytest.mark.parametrize("unit", ["a", "![a](", "![a", "`", "~~~", "http://", "<details"])
+def test_max_size_adversarial_body_is_fast(unit: str) -> None:
+    # Regression: these 64 KB bodies (GitHub's limit) once took 3-11 s through regex backtracking.
     start = time.perf_counter()
-    missing("a" * 60_000)
-    assert time.perf_counter() - start < 1
+    missing(unit * (65_536 // len(unit)))
+    assert time.perf_counter() - start < 2
