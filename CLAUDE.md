@@ -9,7 +9,7 @@ listing what's missing and toggles the `needs-info` / `ready-for-triage` labels.
 - `src/issue_quality_bot/messages.py`: builds the comment text. Pure.
 - `src/issue_quality_bot/github_client.py`: GitHub REST calls through `requests`.
 - `src/issue_quality_bot/main.py`: reads the event payload and wires everything together.
-- `action.yml`: composite action that other repos use. `.github/workflows/`: this repo's own workflows.
+- `action.yml`: composite action that other repos use. `action-requirements.txt`: exact dependency pins it installs with. `.github/workflows/`: this repo's own workflows.
 - `tests/fixtures/`: sample issue bodies (`good_*`, `bad_*`, edge cases).
 
 ## Commands
