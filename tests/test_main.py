@@ -109,6 +109,14 @@ def test_fixed_issue_gets_thanks_and_label_swap(client: Any) -> None:
     client.remove_label.assert_called_once_with(3, "needs-info")
 
 
+def test_label_names_match_case_insensitively(client: Any) -> None:
+    client.find_bot_comment.return_value = None
+    bot.handle_event(event(body=GOOD, action="edited", labels=("Needs-Info", "Ready-For-Triage")), client)
+
+    client.add_labels.assert_not_called()  # "Ready-For-Triage" already counts
+    client.remove_label.assert_called_once_with(3, "Needs-Info")  # removed under its real name
+
+
 # --- skipped events ---------------------------------------------------------------------------
 
 

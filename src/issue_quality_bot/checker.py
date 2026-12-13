@@ -151,7 +151,7 @@ _EVIDENCE = _ci(
     r"^ {0,3}(?:`{3,}|~{3,})[^\n]*\n\s*\S"  # code block with content (empty ones were removed)
     r"|!\[[^\]]*\]\(\S+?\)|<img\b|https?://\S+\.(?:png|jpe?g|gif|webp)\b"  # images
     r"|https?://github\.com/user-attachments/"  # drag-and-drop uploads
-    r"|\w*(?:error|exception):|Traceback \(most recent call last\)|\bpanic:"
+    r"|\b\w*(?:error|exception):|Traceback \(most recent call last\)|\bpanic:"
     r"|^[ \t]+at [\w.$<>]+ ?\(.*:\d+"  # JS / Java stack frame
     r"|(?-i:\b(?:ERROR|FATAL)\b)|\bexit(?:ed)? (?:with )?(?:code|status) \d+|\bsegmentation fault\b"
 )

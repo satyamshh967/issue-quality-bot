@@ -1,3 +1,4 @@
+import time
 from pathlib import Path
 
 import pytest
@@ -214,3 +215,10 @@ def test_lines_inside_code_blocks_are_not_headings() -> None:
     # If "# my laptop config" were read as a heading, the Environment section would look empty.
     body = "### Environment\n```\n# my laptop config\nram=16gb\n```"
     assert Check.ENVIRONMENT not in missing(body)
+
+
+def test_huge_single_word_body_is_fast() -> None:
+    # Regression: an unanchored \w* scan made a 60 KB one-word body take ~11 s.
+    start = time.perf_counter()
+    missing("a" * 60_000)
+    assert time.perf_counter() - start < 1

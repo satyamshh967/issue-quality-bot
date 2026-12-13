@@ -40,8 +40,9 @@ def handle_event(event: dict[str, Any], client: GitHubClient) -> str:
         return f"Skipped #{number}: opened by a bot ({user.get('login')})"
     if issue.get("state") != "open":
         return f"Skipped #{number}: the issue is {issue.get('state')}"
-    labels = {label.get("name", "") for label in issue.get("labels") or []}
-    if skip := sorted(SKIP_LABELS & {name.lower() for name in labels}):
+    # lowercase -> name as written: GitHub label names are case-insensitive ("Needs-Info").
+    labels = {label.get("name", "").lower(): label.get("name", "") for label in issue.get("labels") or []}
+    if skip := sorted(SKIP_LABELS & labels.keys()):
         return f"Skipped #{number}: labeled {', '.join(skip)}, so not a bug report"
 
     result = check_issue(issue.get("title"), issue.get("body"))
@@ -58,7 +59,7 @@ def handle_event(event: dict[str, Any], client: GitHubClient) -> str:
         client.ensure_label(add, *LABELS[add])
         client.add_labels(number, [add])
     if remove in labels:
-        client.remove_label(number, remove)
+        client.remove_label(number, labels[remove])
 
     return f"Checked #{number}: missing {', '.join(result.missing) or 'nothing'} -> {add}"
 
