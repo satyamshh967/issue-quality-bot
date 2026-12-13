@@ -29,6 +29,20 @@ Crash on save "; echo INJECTED; # $(id)
 
 The run log shows only the bot's summary line, and no command from the issue ran.
 
+## Follow-up: a race the first test missed
+
+The opened-then-edited test above kept the same verdict across both events. A final review asked
+what happens when an edit **changes** the verdict before the previous run finishes. Each run had
+read the labels from its event payload, which is a snapshot taken before the earlier run changed
+them.
+
+| Test | Before the fix | After the fix (commit `8ae4aac`) |
+|---|---|---|
+| Complete report, edited to vague 2 s later | [#10](https://github.com/satyamshh967/issue-quality-bot/issues/10): ❌ both `needs-info` and `ready-for-triage` | [#12](https://github.com/satyamshh967/issue-quality-bot/issues/12): ✅ `needs-info` only |
+| Vague report, edited to complete 2 s later | [#11](https://github.com/satyamshh967/issue-quality-bot/issues/11): ❌ both labels | [#13](https://github.com/satyamshh967/issue-quality-bot/issues/13): ✅ `ready-for-triage` only |
+
+The bot now reads the issue's labels from the API on each run. A unit test pins the behavior.
+
 ## Other checks
 
 | Check | Tool | Result |

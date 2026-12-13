@@ -141,6 +141,9 @@ The full results and the security checks are in [docs/live-test.md](docs/live-te
 - **It's a heuristic.** It looks for signs of each item, not their quality. "Steps: click stuff"
   passes, and an unusual but complete report can be flagged. The comment is phrased as a request,
   so a wrong flag costs the reporter one edit at most.
+- **Behavior bugs.** It asks for an error or screenshot even when steps and expected vs actual
+  already describe a UI bug fully. In the unseen test set, 3 of 27 reports were flagged only for
+  this.
 - **Spam.** A spam issue that keeps a template's headings and adds text under them can pass.
 - **Labels changed later.** If an issue is relabeled `question` after the bot ran, `needs-info`
   stays until the next edit, because label changes don't trigger the bot.
@@ -153,7 +156,7 @@ The full results and the security checks are in [docs/live-test.md](docs/live-te
 python -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
-pytest                           # 131 tests, 100% coverage, including fuzz tests
+pytest                           # 100% coverage, including property-based fuzz tests
 ```
 
 Layout:
@@ -165,7 +168,9 @@ Layout:
 
 The checker was tuned on 30 real issues from six large projects (vscode, next.js, cpython, react,
 deno, pandas). It was then checked on 30 held-out issues from six others (go, rust, kubernetes,
-node, tauri, requests).
+node, tauri, requests), and on a final unseen set of 27 (godot, terminal, cargo, prisma, svelte,
+electron). It accepts about 70% of those real reports as they are. Most of the rest never say what
+should have happened, so asking for that is fair.
 
 ## License
 
