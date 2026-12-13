@@ -25,7 +25,7 @@ When an issue is opened or edited, the bot reads the title and body and looks fo
 | **Steps to reproduce** | a "Steps to reproduce" section, a numbered list, or a code snippet that reproduces the bug |
 | **Expected vs actual behavior** | both sides: what should happen *and* what happens instead |
 | **Environment** | an OS, browser or runtime name, or a version number like `v2.4.1` |
-| **Evidence** | an error message, a log, a stack trace, a code block, or a screenshot |
+| **Evidence** | an error message, a log, a stack trace, a code block, or a screenshot. Not needed for a behavior bug that has steps and expected vs actual and mentions no error or crash: there, the description is the evidence |
 
 It understands headings (`###`, **bold**, `Label:`), GitHub issue forms and the default issue
 template. Untouched template text, `_No response_`, `N/A` and empty code blocks don't count.
@@ -48,8 +48,13 @@ never posts a second one. Once everything is there, the comment becomes a thank-
 >
 > This comment updates automatically when you edit the issue.
 
-It skips issues labeled `question`, `enhancement` or `documentation`, issues opened by bots,
-and closed issues.
+It skips issues opened by bots, and closed issues. Issues labeled `question`, `enhancement` or
+`documentation` aren't bug reports, so the bot leaves them alone. If an issue gets one of these
+labels later, the bot removes its comment and its labels.
+
+**Maintainers have the last word.** If a person adds `needs-info` or `ready-for-triage` by hand,
+against the bot's verdict, the bot leaves that issue alone. It changes no labels and posts or
+edits no comment.
 
 ## Install (2 minutes)
 
@@ -60,17 +65,20 @@ name: Issue quality
 
 on:
   issues:
-    types: [opened, edited]
+    types: [opened, edited, labeled]
 
 permissions: {}
 
-# One run per issue at a time, so two quick edits can't post two comments.
-concurrency:
-  group: issue-quality-${{ github.event.issue.number }}
-  cancel-in-progress: false
-
 jobs:
   check:
+    # Label changes matter only when they mark the issue as not a bug report.
+    if: >-
+      github.event.action != 'labeled' ||
+      contains(fromJSON('["question", "enhancement", "documentation"]'), github.event.label.name)
+    # One run per issue at a time, so two quick edits can't post two comments.
+    concurrency:
+      group: issue-quality-${{ github.event.issue.number }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -84,8 +92,10 @@ Commit it, and the next bug report gets checked. The bot creates the `needs-info
 
 Notes:
 
-- **Keep the `concurrency` block.** An action can't set it for you, and without it two edits a
-  second apart can both post a comment.
+- **Keep the `concurrency` block, at job level.** An action can't set it for you, and without it
+  two edits a second apart can both post a comment. At workflow level, an unrelated label event
+  could take a queued edit's place, so that edit would never be checked.
+- **Keep the `if:`.** Without it, every label change starts a run that does nothing.
 - **Use the built-in token.** The action always uses the job's own `GITHUB_TOKEN`; it doesn't
   take a personal token.
 - **Stricter pinning.** For a stricter supply chain, pin the action to a commit SHA instead of
@@ -100,10 +110,10 @@ Version 1 has no options. These values are fixed:
 | Labels that make the bot skip an issue | `question`, `enhancement`, `documentation` (any capitals) |
 | Label for incomplete reports | `needs-info` |
 | Label for complete reports | `ready-for-triage` |
-| Events | `opened`, `edited` |
+| Events | `opened`, `edited`, and `labeled` with one of the skip labels |
 
-To check only some issues, add an `if:` to the job, for example
-`if: contains(github.event.issue.labels.*.name, 'bug')`. Per-repo configuration (custom
+To check only some issues, wrap the job's condition, for example:
+`if: (<the condition above>) && contains(github.event.issue.labels.*.name, 'bug')`. Per-repo configuration (custom
 sections, labels and messages) is planned. See [ROADMAP.md](ROADMAP.md).
 
 ## Demo
@@ -131,8 +141,11 @@ The full results and the security checks are in [docs/live-test.md](docs/live-te
   fuzz test checks.
 - **Locked dependencies.** They are pinned to exact versions and checked by hash, so a tampered
   release is refused.
-- **Its own comment only.** It edits a comment only if that comment has its hidden marker *and*
-  was written by a bot account, never a human comment that quotes the marker.
+- **Its own comment only.** It edits or deletes a comment only if that comment has its hidden
+  marker *and* was written by GitHub Actions. A person's comment, or another app's comment, that
+  quotes the marker is never touched.
+- **Up-to-date pins.** Dependabot keeps the action and dependency pins current, after a 7-day
+  cooldown, so a bad release is usually caught before it lands.
 
 ## Limitations
 
@@ -141,12 +154,12 @@ The full results and the security checks are in [docs/live-test.md](docs/live-te
 - **It's a heuristic.** It looks for signs of each item, not their quality. "Steps: click stuff"
   passes, and an unusual but complete report can be flagged. The comment is phrased as a request,
   so a wrong flag costs the reporter one edit at most.
-- **Behavior bugs.** It asks for an error or screenshot even when steps and expected vs actual
-  already describe a UI bug fully. In the unseen test set, 3 of 27 reports were flagged only for
-  this.
 - **Spam.** A spam issue that keeps a template's headings and adds text under them can pass.
-- **Labels changed later.** If an issue is relabeled `question` after the bot ran, `needs-info`
-  stays until the next edit, because label changes don't trigger the bot.
+- **Template labels count as a person's.** If an issue template adds `needs-info` or
+  `ready-for-triage` automatically, the bot treats that label as set by hand and leaves the issue
+  alone.
+- **Removing a skip label.** If `question` is removed so the issue becomes a bug report again,
+  the bot checks it at the next edit, not straight away.
 - **Bug reports only.** Feature requests and questions need one of the skip labels (or an `if:`
   on the job, as shown in Configuration), or they get checked like bugs.
 
@@ -169,8 +182,8 @@ Layout:
 The checker was tuned on 30 real issues from six large projects (vscode, next.js, cpython, react,
 deno, pandas). It was then checked on 30 held-out issues from six others (go, rust, kubernetes,
 node, tauri, requests), and on a final unseen set of 27 (godot, terminal, cargo, prisma, svelte,
-electron). It accepts about 70% of those real reports as they are. Most of the rest never say what
-should have happened, so asking for that is fair.
+electron). It accepts 71 of those 87 real reports (82%) as they are. Most of the rest never say
+what should have happened or which version they use, so asking for that is fair.
 
 ## License
 
