@@ -1,11 +1,18 @@
 # issue-quality-bot
 
 [![CI](https://github.com/satyamshh967/issue-quality-bot/actions/workflows/ci.yml/badge.svg)](https://github.com/satyamshh967/issue-quality-bot/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/satyamshh967/issue-quality-bot)](https://github.com/satyamshh967/issue-quality-bot/releases)
+[![Coverage: 100%](https://img.shields.io/badge/coverage-100%25-brightgreen.svg)](.github/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 A GitHub Action that checks new bug reports for the four details maintainers need. If any are
 missing, it asks the reporter for them in **one** friendly comment. It needs no setup beyond one
 workflow file, no secrets and no server.
+
+![A vague bug report, "The app crashes every time I click Save", gets one bot comment listing the four missing details with examples, and the needs-info label](docs/images/bot-asks.png)
+
+**Try it:** [open a bug report in this repository](https://github.com/satyamshh967/issue-quality-bot/issues/new)
+and the bot answers in about 10 seconds.
 
 ## The problem
 
@@ -38,15 +45,10 @@ Then it does one of two things:
   from the start gets no comment at all.
 
 When the reporter edits the issue, the bot checks it again and **edits its existing comment**. It
-never posts a second one. Once everything is there, the comment becomes a thank-you:
+never posts a second one. Once everything is there, the comment becomes a thank-you and the
+labels swap:
 
-> Thanks for reporting this! To help maintainers reproduce and fix it faster, could you edit the issue to add:
->
-> - **Steps to reproduce**: the exact steps that trigger the bug, e.g. "1. Open Settings 2. Click Save 3. See the error"
-> - **Expected vs actual behavior**: what you expected and what happened instead, e.g. "Expected: the settings are saved. Actual: nothing happens."
-> - **Error output or screenshot**: an error message, log snippet, stack trace or screenshot. Paste text inside a code block (between two ``` lines)
->
-> This comment updates automatically when you edit the issue.
+![After the reporter adds the details, the same comment now says "Thanks for adding the details! This report has everything maintainers need and is ready for triage", and needs-info is replaced by ready-for-triage](docs/images/bot-thanks.png)
 
 It skips issues opened by bots, and closed issues. Issues labeled `question`, `enhancement` or
 `documentation` aren't bug reports, so the bot leaves them alone. If an issue gets one of these
@@ -121,6 +123,8 @@ sections, labels and messages) is planned. See [ROADMAP.md](ROADMAP.md).
 The bot runs on this repository. Live tests opened real issues and checked the bot's behavior,
 and every check passed in the end. These issues are worth a look:
 
+- [#32](https://github.com/satyamshh967/issue-quality-bot/issues/32): the demo in the screenshots
+  above, from vague report to thank-you.
 - [#1](https://github.com/satyamshh967/issue-quality-bot/issues/1): a vague report gets a
   comment. After an edit, the same comment becomes a thank-you.
 - [#5](https://github.com/satyamshh967/issue-quality-bot/issues/5): a filled-in Go-style template
