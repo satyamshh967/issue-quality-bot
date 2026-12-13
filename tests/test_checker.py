@@ -1,0 +1,197 @@
+from pathlib import Path
+
+import pytest
+
+from issue_quality_bot.checker import Check, check_issue
+
+FIXTURES = Path(__file__).parent / "fixtures"
+ALL = set(Check)
+
+
+def missing(body: str | None, title: str = "") -> set[Check]:
+    return set(check_issue(title, body).missing)
+
+
+# --- whole issues -----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("fixture", "expected_missing"),
+    [
+        ("good_template.md", set()),
+        ("good_issue_form.md", set()),
+        ("good_freeform.md", set()),
+        ("bad_empty_template.md", ALL),  # untouched default template: placeholders don't count
+        ("bad_issue_form_no_response.md", ALL),  # "_No response_" and an empty log block
+        ("bad_vague.md", ALL),
+        ("non_english.md", {Check.EXPECTED_VS_ACTUAL}),  # lists, versions and code still count
+    ],
+)
+def test_fixtures(fixture: str, expected_missing: set[Check]) -> None:
+    body = (FIXTURES / fixture).read_text(encoding="utf-8")
+    assert missing(body) == expected_missing
+
+
+def test_windows_line_endings_give_the_same_result() -> None:
+    body = (FIXTURES / "good_issue_form.md").read_text(encoding="utf-8")
+    assert missing(body.replace("\n", "\r\n")) == set()
+
+
+@pytest.mark.parametrize(
+    "body",
+    [None, "", "   \n\n  ", "<!-- only a template comment -->", "应用在保存时崩溃。"],
+)
+def test_empty_or_unrecognised_body_misses_everything(body: str | None) -> None:
+    assert missing(body) == ALL
+
+
+def test_title_is_checked_too() -> None:
+    assert Check.EVIDENCE not in missing("", title="TypeError: x is undefined when saving")
+
+
+def test_result_lists_present_and_missing_in_check_order() -> None:
+    result = check_issue("", "Expected: it saves\nActual: it crashes")
+    assert result.present == (Check.EXPECTED_VS_ACTUAL,)
+    assert result.missing == (Check.STEPS_TO_REPRODUCE, Check.ENVIRONMENT, Check.EVIDENCE)
+    assert not result.passed
+
+
+def test_complete_issue_passes() -> None:
+    assert check_issue("", (FIXTURES / "good_freeform.md").read_text(encoding="utf-8")).passed
+
+
+# --- steps to reproduce -----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "## Steps to Reproduce\nOpen the app and click save.",
+        "### How to reproduce\nRun `make test`.",
+        "**Repro steps**\nClick the button twice.",
+        "Steps to reproduce:\nlog in, then open settings",
+        "1. Open the app\n2. Click save",
+        "1) Open the app\n\n2) Click save",
+        "To reproduce, start the server and open /health.",
+    ],
+)
+def test_steps_found(body: str) -> None:
+    assert Check.STEPS_TO_REPRODUCE not in missing(body)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "## Steps to reproduce\n",
+        "## Steps to reproduce\n<!-- Please list the steps -->\n## Expected\nIt works.",
+        "1. Only one step",
+        "It crashes sometimes.",
+    ],
+)
+def test_steps_missing(body: str) -> None:
+    assert Check.STEPS_TO_REPRODUCE in missing(body)
+
+
+# --- expected vs actual -----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "Expected: the file saves\nActual: the app crashes",
+        "### Expected behavior\nSaves.\n### Actual behavior\nCrashes.",
+        "## Expected vs actual\nSaves fine / crashes.",
+        "It should save the file, but it crashes instead.",
+        "I expected a 200 response but got a 500.",
+    ],
+)
+def test_expected_vs_actual_found(body: str) -> None:
+    assert Check.EXPECTED_VS_ACTUAL not in missing(body)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "### Expected behavior\nSaves.",  # only half of it
+        "It crashes when I click save.",
+        "### Expected behavior\n\n### Actual behavior\n_No response_",
+    ],
+)
+def test_expected_vs_actual_missing(body: str) -> None:
+    assert Check.EXPECTED_VS_ACTUAL in missing(body)
+
+
+# --- environment ------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "OS: Windows 11",
+        "- **Browser**: Firefox",
+        "Tested in Chrome 120.",
+        "Happens with version 2.3.1 of the app.",
+        "Running v1.4.0",
+        "## Environment\nmy work laptop, latest build",
+    ],
+)
+def test_environment_found(body: str) -> None:
+    assert Check.ENVIRONMENT not in missing(body)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "It breaks on my machine.",
+        "Happens in an edge case with empty lists.",  # "edge" alone is not the browser
+        "## Environment\n<!-- OS, version, browser -->",
+        "- OS: [e.g. iOS]",
+    ],
+)
+def test_environment_missing(body: str) -> None:
+    assert Check.ENVIRONMENT in missing(body)
+
+
+# --- evidence ---------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "```\nsome output\n```",
+        "~~~\nlog line\n~~~",
+        "![screenshot](https://example.com/a.png)",
+        '<img width="500" src="https://example.com/x">',
+        "https://github.com/user-attachments/assets/abc123",
+        "See https://i.imgur.com/abc.png",
+        "TypeError: x is undefined",
+        "Traceback (most recent call last):",
+        "    at render (app.js:10:5)",
+        "The process exited with code 137.",
+        "ERROR [main] connection lost",
+    ],
+)
+def test_evidence_found(body: str) -> None:
+    assert Check.EVIDENCE not in missing(body)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "```\n\n```\nThanks!",  # empty code block
+        "I run `npm start` and it errors.",  # inline code is a command, not evidence
+        "I get an error.",
+        "## Screenshots\nIf applicable, add screenshots to help explain your problem.",
+    ],
+)
+def test_evidence_missing(body: str) -> None:
+    assert Check.EVIDENCE in missing(body)
+
+
+# --- markdown structure -----------------------------------------------------------------------
+
+
+def test_lines_inside_code_blocks_are_not_headings() -> None:
+    # If "# my laptop config" were read as a heading, the Environment section would look empty.
+    body = "### Environment\n```\n# my laptop config\nram=16gb\n```"
+    assert Check.ENVIRONMENT not in missing(body)
