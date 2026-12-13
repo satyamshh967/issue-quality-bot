@@ -47,6 +47,7 @@ def test_bot_posts_at_most_one_fixed_comment(
 ) -> None:
     client: Any = create_autospec(GitHubClient, instance=True)
     client.find_bot_comment.return_value = {"id": 1, "body": "old"} if has_comment else None
+    client.get_labels.return_value = labels
     event = {
         "action": "edited",
         "issue": {

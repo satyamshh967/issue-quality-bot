@@ -40,6 +40,7 @@ def client() -> Any:
     # Autospec: calls with the wrong method names or arguments fail, like the real client would.
     fake = create_autospec(GitHubClient, instance=True)
     fake.find_bot_comment.return_value = None
+    fake.get_labels.return_value = []  # labels on the issue now, as the API reports them
     return fake
 
 
@@ -60,7 +61,8 @@ def test_new_incomplete_issue_gets_a_comment_and_needs_info(client: Any) -> None
 
 def test_existing_comment_is_updated_not_duplicated(client: Any) -> None:
     client.find_bot_comment.return_value = {"id": 99, "body": f"{MARKER}\nold text"}
-    bot.handle_event(event(action="edited", labels=("needs-info",)), client)
+    client.get_labels.return_value = ["needs-info"]
+    bot.handle_event(event(action="edited"), client)
 
     client.create_comment.assert_not_called()
     client.update_comment.assert_called_once()
@@ -76,15 +78,31 @@ def test_unchanged_result_makes_no_writes(client: Any) -> None:
 
     # GitHub may hand the body back with Windows line endings.
     client.find_bot_comment.return_value = {"id": 99, "body": posted.replace("\n", "\r\n")}
-    bot.handle_event(event(action="edited", labels=("needs-info",)), client)
+    client.get_labels.return_value = ["needs-info"]
+    bot.handle_event(event(action="edited"), client)
 
-    assert [c[0] for c in client.method_calls] == ["find_bot_comment"]
+    assert [c[0] for c in client.method_calls] == ["find_bot_comment", "get_labels"]  # reads only
 
 
 def test_report_that_loses_details_goes_back_to_needs_info(client: Any) -> None:
-    bot.handle_event(event(action="edited", labels=("ready-for-triage",)), client)
+    client.get_labels.return_value = ["ready-for-triage"]
+    bot.handle_event(event(action="edited"), client)
     client.add_labels.assert_called_once_with(3, ["needs-info"])
     client.remove_label.assert_called_once_with(3, "ready-for-triage")
+
+
+def test_labels_come_from_the_api_not_the_stale_payload(client: Any) -> None:
+    # Regression, seen live: an edit 2 s after opening queued a second run whose payload still
+    # listed the labels from before the first run, so `ready-for-triage` was never removed.
+    client.get_labels.return_value = ["ready-for-triage"]  # added by the run for "opened"
+    bot.handle_event(event(action="edited", labels=()), client)  # payload snapshot: no labels yet
+    client.remove_label.assert_called_once_with(3, "ready-for-triage")
+
+    client.reset_mock()
+    client.find_bot_comment.return_value = None
+    client.get_labels.return_value = []  # the run for an earlier edit removed it
+    bot.handle_event(event(action="edited", labels=("needs-info",)), client)
+    client.add_labels.assert_called_once_with(3, ["needs-info"])
 
 
 # --- complete reports -------------------------------------------------------------------------
@@ -101,7 +119,8 @@ def test_complete_new_issue_is_labeled_without_a_comment(client: Any) -> None:
 
 def test_fixed_issue_gets_thanks_and_label_swap(client: Any) -> None:
     client.find_bot_comment.return_value = {"id": 99, "body": f"{MARKER}\nplease add..."}
-    bot.handle_event(event(body=GOOD, action="edited", labels=("needs-info", "bug")), client)
+    client.get_labels.return_value = ["needs-info", "bug"]
+    bot.handle_event(event(body=GOOD, action="edited"), client)
 
     comment_id, body = client.update_comment.call_args.args
     assert comment_id == 99 and "ready for triage" in body
@@ -110,8 +129,8 @@ def test_fixed_issue_gets_thanks_and_label_swap(client: Any) -> None:
 
 
 def test_label_names_match_case_insensitively(client: Any) -> None:
-    client.find_bot_comment.return_value = None
-    bot.handle_event(event(body=GOOD, action="edited", labels=("Needs-Info", "Ready-For-Triage")), client)
+    client.get_labels.return_value = ["Needs-Info", "Ready-For-Triage"]
+    bot.handle_event(event(body=GOOD, action="edited"), client)
 
     client.add_labels.assert_not_called()  # "Ready-For-Triage" already counts
     client.remove_label.assert_called_once_with(3, "Needs-Info")  # removed under its real name
@@ -177,9 +196,12 @@ def test_main_reports_unreadable_payload(
 def test_main_hints_at_permissions_on_403(actions_env: Any, capsys: pytest.CaptureFixture[str]) -> None:
     response = requests.Response()
     response.status_code = 403
+    response._content = b'{"message":"Resource not accessible by integration"}'
     actions_env.create_comment.side_effect = requests.HTTPError("403 Forbidden", response=response)
     assert bot.main() == 1
-    assert "permissions: issues: write" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "permissions: issues: write" in out
+    assert "Resource not accessible by integration" in out  # GitHub's reason, e.g. vs a rate limit
 
 
 def test_main_reports_network_errors(actions_env: Any, capsys: pytest.CaptureFixture[str]) -> None:

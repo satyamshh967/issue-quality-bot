@@ -151,6 +151,15 @@ def test_ensure_label_raises_on_other_validation_errors(
         client.ensure_label("needs-info", "not-a-color", "")
 
 
+def test_get_labels_returns_current_names(api: responses.RequestsMock, client: GitHubClient) -> None:
+    api.get(
+        f"{REPO}/issues/3/labels",
+        match=[matchers.query_param_matcher({"per_page": "100"})],
+        json=[{"name": "bug"}, {"name": "Needs-Info"}],
+    )
+    assert client.get_labels(3) == ["bug", "Needs-Info"]
+
+
 def test_add_labels(api: responses.RequestsMock, client: GitHubClient) -> None:
     api.post(
         f"{REPO}/issues/3/labels",

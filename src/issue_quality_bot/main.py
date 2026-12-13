@@ -40,9 +40,8 @@ def handle_event(event: dict[str, Any], client: GitHubClient) -> str:
         return f"Skipped #{number}: opened by a bot ({user.get('login')})"
     if issue.get("state") != "open":
         return f"Skipped #{number}: the issue is {issue.get('state')}"
-    # lowercase -> name as written: GitHub label names are case-insensitive ("Needs-Info").
-    labels = {label.get("name", "").lower(): label.get("name", "") for label in issue.get("labels") or []}
-    if skip := sorted(SKIP_LABELS & labels.keys()):
+    payload_labels = {label.get("name", "").lower() for label in issue.get("labels") or []}
+    if skip := sorted(SKIP_LABELS & payload_labels):
         return f"Skipped #{number}: labeled {', '.join(skip)}, so not a bug report"
 
     result = check_issue(issue.get("title"), issue.get("body"))
@@ -54,6 +53,9 @@ def handle_event(event: dict[str, Any], client: GitHubClient) -> str:
     elif (comment.get("body") or "").replace("\r\n", "\n") != body:
         client.update_comment(comment["id"], body)
 
+    # Fresh, not from the payload: that is a snapshot from when the event fired, and a run for an
+    # earlier edit may have changed the labels since. Lowercase -> name as written ("Needs-Info").
+    labels = {name.lower(): name for name in client.get_labels(number)}
     add, remove = (READY, NEEDS_INFO) if result.passed else (NEEDS_INFO, READY)
     if add not in labels:
         client.ensure_label(add, *LABELS[add])
@@ -82,9 +84,11 @@ def main() -> int:
     try:
         print(handle_event(event, client))
     except requests.RequestException as error:
-        status = error.response.status_code if error.response is not None else None
+        response = error.response
+        status = response.status_code if response is not None else None
         hint = " Check that the workflow has 'permissions: issues: write'." if status in (401, 403) else ""
-        print(f"::error::GitHub API request failed: {error}.{hint}")
+        said = f" GitHub said: {response.text[:300]}" if response is not None and response.text else ""
+        print(f"::error::GitHub API request failed: {error}.{hint}{said}")
         return 1
     return 0
 

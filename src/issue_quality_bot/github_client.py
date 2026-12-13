@@ -78,6 +78,11 @@ class GitHubClient:
         if response.status_code == 422 and not any(e.get("code") == "already_exists" for e in errors):
             response.raise_for_status()
 
+    def get_labels(self, issue_number: int) -> list[str]:
+        """Return the names of the issue's labels as they are right now (an issue has at most 100)."""
+        response = self._request("GET", f"/issues/{issue_number}/labels", params={"per_page": 100})
+        return [label["name"] for label in response.json()]
+
     def add_labels(self, issue_number: int, names: list[str]) -> None:
         """Add labels to the issue, keeping the ones it already has."""
         self._request("POST", f"/issues/{issue_number}/labels", json={"labels": names})
