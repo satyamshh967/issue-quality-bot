@@ -1,0 +1,92 @@
+"""Entry point for the Action: check the issue from the event, then update its comment and labels.
+
+Run inside GitHub Actions as `python -m issue_quality_bot.main`.
+"""
+
+import json
+import os
+import sys
+from typing import Any
+
+import requests
+
+from issue_quality_bot.checker import check_issue
+from issue_quality_bot.github_client import GitHubClient
+from issue_quality_bot.messages import build_comment
+
+NEEDS_INFO = "needs-info"
+READY = "ready-for-triage"
+LABELS = {  # name -> (color, description), used when the bot has to create the label
+    NEEDS_INFO: ("d93f0b", "The bug report is missing some details"),
+    READY: ("0e8a16", "The bug report has everything needed for triage"),
+}
+SKIP_LABELS = {"question", "enhancement", "documentation"}  # not bug reports
+ACTIONS = {"opened", "edited"}
+
+
+def handle_event(event: dict[str, Any], client: GitHubClient) -> str:
+    """Check the issue in an `issues` event and update the bot's comment and the labels.
+
+    Returns a one-line summary of what happened, for the log.
+    """
+    issue = event.get("issue")
+    if event.get("action") not in ACTIONS or not isinstance(issue, dict):
+        return f"Skipped: not an opened/edited issue event (action={event.get('action')!r})"
+    number = issue.get("number")
+    if not isinstance(number, int):
+        return "Skipped: the event has no issue number"
+    user = issue.get("user") or {}
+    if user.get("type") == "Bot":
+        return f"Skipped #{number}: opened by a bot ({user.get('login')})"
+    if issue.get("state") != "open":
+        return f"Skipped #{number}: the issue is {issue.get('state')}"
+    labels = {label.get("name", "") for label in issue.get("labels") or []}
+    if skip := sorted(SKIP_LABELS & {name.lower() for name in labels}):
+        return f"Skipped #{number}: labeled {', '.join(skip)}, so not a bug report"
+
+    result = check_issue(issue.get("title"), issue.get("body"))
+    body = build_comment(result)
+    comment = client.find_bot_comment(number)
+    if comment is None:
+        if not result.passed:  # never comment just to say "all good"
+            client.create_comment(number, body)
+    elif (comment.get("body") or "").replace("\r\n", "\n") != body:
+        client.update_comment(comment["id"], body)
+
+    add, remove = (READY, NEEDS_INFO) if result.passed else (NEEDS_INFO, READY)
+    if add not in labels:
+        client.ensure_label(add, *LABELS[add])
+        client.add_labels(number, [add])
+    if remove in labels:
+        client.remove_label(number, remove)
+
+    return f"Checked #{number}: missing {', '.join(result.missing) or 'nothing'} -> {add}"
+
+
+def main() -> int:
+    """Run the bot from the GitHub Actions environment. Returns the process exit code."""
+    env = {name: os.environ.get(name, "") for name in ("GITHUB_TOKEN", "GITHUB_REPOSITORY", "GITHUB_EVENT_PATH")}
+    if missing := [name for name, value in env.items() if not value]:
+        print(f"::error::Missing environment variable(s): {', '.join(missing)}. This runs inside GitHub Actions.")
+        return 1
+    try:
+        with open(env["GITHUB_EVENT_PATH"], encoding="utf-8") as file:
+            event = json.load(file)
+    except (OSError, ValueError) as error:
+        print(f"::error::Could not read the event payload: {error}")
+        return 1
+
+    api_url = os.environ.get("GITHUB_API_URL") or "https://api.github.com"
+    client = GitHubClient(env["GITHUB_TOKEN"], env["GITHUB_REPOSITORY"], api_url)
+    try:
+        print(handle_event(event, client))
+    except requests.RequestException as error:
+        status = error.response.status_code if error.response is not None else None
+        hint = " Check that the workflow has 'permissions: issues: write'." if status in (401, 403) else ""
+        print(f"::error::GitHub API request failed: {error}.{hint}")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":  # pragma: no cover
+    sys.exit(main())

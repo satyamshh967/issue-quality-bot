@@ -1,0 +1,182 @@
+import json
+from pathlib import Path
+from typing import Any
+from unittest.mock import create_autospec
+
+import pytest
+import requests
+
+from issue_quality_bot import main as bot
+from issue_quality_bot.github_client import GitHubClient
+from issue_quality_bot.messages import MARKER
+
+FIXTURES = Path(__file__).parent / "fixtures"
+GOOD = (FIXTURES / "good_issue_form.md").read_text(encoding="utf-8")
+BAD = "It doesn't work."
+
+
+def event(
+    body: str | None = BAD,
+    action: str = "opened",
+    labels: tuple[str, ...] = (),
+    user_type: str = "User",
+    state: str = "open",
+) -> dict[str, Any]:
+    return {
+        "action": action,
+        "issue": {
+            "number": 3,
+            "title": "Something broke",
+            "body": body,
+            "state": state,
+            "user": {"login": "reporter", "type": user_type},
+            "labels": [{"name": name} for name in labels],
+        },
+    }
+
+
+@pytest.fixture
+def client() -> Any:
+    # Autospec: calls with the wrong method names or arguments fail, like the real client would.
+    fake = create_autospec(GitHubClient, instance=True)
+    fake.find_bot_comment.return_value = None
+    return fake
+
+
+# --- incomplete reports -----------------------------------------------------------------------
+
+
+def test_new_incomplete_issue_gets_a_comment_and_needs_info(client: Any) -> None:
+    summary = bot.handle_event(event(), client)
+
+    client.create_comment.assert_called_once()
+    number, body = client.create_comment.call_args.args
+    assert number == 3 and body.startswith(MARKER)
+    client.ensure_label.assert_called_once_with("needs-info", *bot.LABELS["needs-info"])
+    client.add_labels.assert_called_once_with(3, ["needs-info"])
+    client.remove_label.assert_not_called()
+    assert summary.startswith("Checked #3: missing steps_to_reproduce")
+
+
+def test_existing_comment_is_updated_not_duplicated(client: Any) -> None:
+    client.find_bot_comment.return_value = {"id": 99, "body": f"{MARKER}\nold text"}
+    bot.handle_event(event(action="edited", labels=("needs-info",)), client)
+
+    client.create_comment.assert_not_called()
+    client.update_comment.assert_called_once()
+    assert client.update_comment.call_args.args[0] == 99
+    client.add_labels.assert_not_called()  # already has needs-info
+
+
+def test_unchanged_result_makes_no_writes(client: Any) -> None:
+    first = create_autospec(GitHubClient, instance=True)
+    first.find_bot_comment.return_value = None
+    bot.handle_event(event(), first)
+    posted = first.create_comment.call_args.args[1]
+
+    # GitHub may hand the body back with Windows line endings.
+    client.find_bot_comment.return_value = {"id": 99, "body": posted.replace("\n", "\r\n")}
+    bot.handle_event(event(action="edited", labels=("needs-info",)), client)
+
+    assert [c[0] for c in client.method_calls] == ["find_bot_comment"]
+
+
+def test_report_that_loses_details_goes_back_to_needs_info(client: Any) -> None:
+    bot.handle_event(event(action="edited", labels=("ready-for-triage",)), client)
+    client.add_labels.assert_called_once_with(3, ["needs-info"])
+    client.remove_label.assert_called_once_with(3, "ready-for-triage")
+
+
+# --- complete reports -------------------------------------------------------------------------
+
+
+def test_complete_new_issue_is_labeled_without_a_comment(client: Any) -> None:
+    summary = bot.handle_event(event(body=GOOD), client)
+
+    client.create_comment.assert_not_called()
+    client.update_comment.assert_not_called()
+    client.add_labels.assert_called_once_with(3, ["ready-for-triage"])
+    assert summary == "Checked #3: missing nothing -> ready-for-triage"
+
+
+def test_fixed_issue_gets_thanks_and_label_swap(client: Any) -> None:
+    client.find_bot_comment.return_value = {"id": 99, "body": f"{MARKER}\nplease add..."}
+    bot.handle_event(event(body=GOOD, action="edited", labels=("needs-info", "bug")), client)
+
+    comment_id, body = client.update_comment.call_args.args
+    assert comment_id == 99 and "ready for triage" in body
+    client.add_labels.assert_called_once_with(3, ["ready-for-triage"])
+    client.remove_label.assert_called_once_with(3, "needs-info")
+
+
+# --- skipped events ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("payload", "reason"),
+    [
+        (event(user_type="Bot"), "opened by a bot"),
+        (event(labels=("Question",)), "labeled question"),
+        (event(labels=("enhancement", "bug")), "labeled enhancement"),
+        (event(state="closed"), "the issue is closed"),
+        (event(action="labeled"), "not an opened/edited issue event"),
+        ({"action": "opened"}, "not an opened/edited issue event"),
+        ({"action": "opened", "issue": {"title": "no number"}}, "no issue number"),
+    ],
+)
+def test_skipped_events_make_no_api_calls(client: Any, payload: dict[str, Any], reason: str) -> None:
+    assert reason in bot.handle_event(payload, client)
+    assert client.method_calls == []
+
+
+# --- main(): environment, payload and errors --------------------------------------------------
+
+
+@pytest.fixture
+def actions_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, client: Any) -> Any:
+    path = tmp_path / "event.json"
+    path.write_text(json.dumps(event()), encoding="utf-8")
+    monkeypatch.setenv("GITHUB_TOKEN", "t0ken")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "octo/app")
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(path))
+    monkeypatch.setattr(bot, "GitHubClient", lambda *args: client)
+    return client
+
+
+def test_main_runs_the_bot(actions_env: Any, capsys: pytest.CaptureFixture[str]) -> None:
+    assert bot.main() == 0
+    assert "Checked #3" in capsys.readouterr().out
+
+
+def test_main_reports_missing_environment(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for name in ("GITHUB_TOKEN", "GITHUB_REPOSITORY", "GITHUB_EVENT_PATH"):
+        monkeypatch.delenv(name, raising=False)
+    assert bot.main() == 1
+    assert "::error::Missing environment variable(s): GITHUB_TOKEN" in capsys.readouterr().out
+
+
+def test_main_reports_unreadable_payload(
+    actions_env: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "broken.json").write_text("{not json", encoding="utf-8")
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(tmp_path / "broken.json"))
+    assert bot.main() == 1
+    assert "::error::Could not read the event payload" in capsys.readouterr().out
+
+
+def test_main_hints_at_permissions_on_403(actions_env: Any, capsys: pytest.CaptureFixture[str]) -> None:
+    response = requests.Response()
+    response.status_code = 403
+    actions_env.create_comment.side_effect = requests.HTTPError("403 Forbidden", response=response)
+    assert bot.main() == 1
+    assert "permissions: issues: write" in capsys.readouterr().out
+
+
+def test_main_reports_network_errors(actions_env: Any, capsys: pytest.CaptureFixture[str]) -> None:
+    actions_env.find_bot_comment.side_effect = requests.ConnectionError("connection refused")
+    assert bot.main() == 1
+    out = capsys.readouterr().out
+    assert "::error::GitHub API request failed: connection refused" in out
+    assert "permissions" not in out
