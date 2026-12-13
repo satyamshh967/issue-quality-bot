@@ -1,0 +1,42 @@
+# Live test results
+
+On 2026-12-13 the bot ran on this repository through `.github/workflows/issue-check.yml`, the same
+composite action that other repos use. A script opened real issues through the GitHub API, edited
+them, waited for the workflow runs, and then checked the labels and bot comments. The test issues
+were closed afterwards, and they remain as evidence.
+
+**Result: 11/11 passed.** There were 13 workflow runs, all successful, taking 9-17 s each (11 s on average).
+
+| Test | Issue | Expected | Result |
+|---|---|---|---|
+| Vague report gets one comment and `needs-info` | [#1](https://github.com/satyamshh967/issue-quality-bot/issues/1) | `needs-info`, 1 comment | ✅ 1 comment asking for all 4 items |
+| Complete report (issue form): label only, no comment | [#2](https://github.com/satyamshh967/issue-quality-bot/issues/2) | `ready-for-triage`, 0 comments | ✅ |
+| Labeled `question`: skipped entirely | [#3](https://github.com/satyamshh967/issue-quality-bot/issues/3) | no bot labels, 0 comments | ✅ |
+| Untouched default template is not accepted | [#4](https://github.com/satyamshh967/issue-quality-bot/issues/4) | `needs-info`, 1 comment | ✅ asks for all 4 items |
+| Go-style template, filled in, is recognized | [#5](https://github.com/satyamshh967/issue-quality-bot/issues/5) | `ready-for-triage`, 0 comments | ✅ |
+| Shell-injection title and body are handled as plain text | [#7](https://github.com/satyamshh967/issue-quality-bot/issues/7) | `needs-info`, 1 comment, nothing executed | ✅ `INJECTED` appears 0 times in the run log |
+| Opened, then edited 2 s later: still ONE comment | [#8](https://github.com/satyamshh967/issue-quality-bot/issues/8) | `needs-info`, 1 comment | ✅ 2 runs, which the `concurrency` group queued one after the other |
+| Fixed report: the same comment is edited to say thanks, and the labels swap | [#1](https://github.com/satyamshh967/issue-quality-bot/issues/1) | `ready-for-triage`, same comment id | ✅ |
+| Report that loses its details goes back to `needs-info` | [#6](https://github.com/satyamshh967/issue-quality-bot/issues/6) | `needs-info`, 1 comment | ✅ |
+| An existing label in different capitals (`Needs-Info`) is reused, then removed | [#9](https://github.com/satyamshh967/issue-quality-bot/issues/9) | `ready-for-triage` | ✅ |
+
+The injection issue (#7) used this title and body:
+
+```text
+Crash on save "; echo INJECTED; # $(id)
+`whoami` $(echo INJECTED) ${{ github.token }}
+```
+
+The run log shows only the bot's summary line, and no command from the issue ran.
+
+## Other checks
+
+| Check | Tool | Result |
+|---|---|---|
+| Python security scan | bandit 1.9 | 0 issues |
+| Known vulnerabilities in the action's dependencies | pip-audit 2.10 | none |
+| Workflow and action scan | zizmor 1.33 | 0 high, 0 medium (1 low, a style suggestion about how the workflow refers to this repo) |
+| The pinned action SHAs match their release tags | GitHub API | both match |
+| Crafted 64 KB issue bodies, from 80+ patterns, to find slow regexes | timing script | worst case 0.35 s, down from 3.3 s before the fix |
+| Fuzzing with 800 random and markdown-shaped issues | hypothesis | never crashes, posts at most one comment, and the comment never repeats issue text |
+| A tampered dependency hash | pip `--require-hashes` | install refused |
