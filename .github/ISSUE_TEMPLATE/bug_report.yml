@@ -1,0 +1,37 @@
+name: Bug report
+description: Something in issue-quality-bot doesn't work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: The bot checks this report too, so fill in what you can.
+  - type: textarea
+    attributes:
+      label: Steps to reproduce
+      description: Your workflow file and the issue text the bot got wrong help most.
+      placeholder: |
+        1. Add the workflow from the README
+        2. Open an issue with this text: ...
+        3. See the bot's comment
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Actual behavior
+      description: For example, the bot asked for something the report already has.
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Version and environment
+      placeholder: "@v1, github.com (or GitHub Enterprise Server 3.x)"
+  - type: textarea
+    attributes:
+      label: Workflow log
+      description: The "Check the issue" step output from the Actions run.
+      render: text

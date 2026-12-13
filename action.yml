@@ -1,6 +1,9 @@
 name: Issue Quality Bot
 description: Checks new bug reports for steps, expected vs actual, environment and evidence, and asks for what's missing.
 author: Satyam Sharma
+branding:
+  icon: check-square
+  color: green
 
 runs:
   using: composite

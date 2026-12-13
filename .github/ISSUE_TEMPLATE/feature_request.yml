@@ -1,0 +1,10 @@
+name: Feature request or feedback
+description: An idea, a question or general feedback. The bot skips these (they get the `enhancement` label).
+labels: [enhancement]
+body:
+  - type: textarea
+    attributes:
+      label: What would you like?
+      description: The problem it solves for you matters more than the solution.
+    validations:
+      required: true
