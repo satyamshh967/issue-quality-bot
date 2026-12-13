@@ -118,8 +118,8 @@ sections, labels and messages) is planned. See [ROADMAP.md](ROADMAP.md).
 
 ## Demo
 
-The bot runs on this repository. A live test opened real issues and checked the bot's behavior,
-and all 11 checks passed. These issues are worth a look:
+The bot runs on this repository. Live tests opened real issues and checked the bot's behavior,
+and every check passed in the end. These issues are worth a look:
 
 - [#1](https://github.com/satyamshh967/issue-quality-bot/issues/1): a vague report gets a
   comment. After an edit, the same comment becomes a thank-you.
@@ -129,6 +129,10 @@ and all 11 checks passed. These issues are worth a look:
   body are handled as plain text.
 - [#8](https://github.com/satyamshh967/issue-quality-bot/issues/8): an issue opened and edited 2
   seconds later still gets one comment.
+- [#15](https://github.com/satyamshh967/issue-quality-bot/issues/15): a maintainer's `needs-info`
+  survives the reporter's edit.
+- [#16](https://github.com/satyamshh967/issue-quality-bot/issues/16): labeled `question`
+  afterwards, so the bot removes its comment and label.
 
 The full results and the security checks are in [docs/live-test.md](docs/live-test.md).
 

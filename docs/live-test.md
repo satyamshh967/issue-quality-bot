@@ -43,6 +43,19 @@ them.
 
 The bot now reads the issue's labels from the API on each run. A unit test pins the behavior.
 
+## Final round before v1.0.0
+
+These tests ran after the last fixes. The full suite above passed again, 11/11
+([#18](https://github.com/satyamshh967/issue-quality-bot/issues/18)-[#26](https://github.com/satyamshh967/issue-quality-bot/issues/26)), and so did the race test, 2/2 ([#27](https://github.com/satyamshh967/issue-quality-bot/issues/27), [#28](https://github.com/satyamshh967/issue-quality-bot/issues/28)). New checks:
+
+| Test | Issue | Result |
+|---|---|---|
+| A UI bug with steps and expected vs actual needs no error output | [#29](https://github.com/satyamshh967/issue-quality-bot/issues/29) | ✅ `ready-for-triage`, no comment (the first try, [#14](https://github.com/satyamshh967/issue-quality-bot/issues/14), was asked for output because its title said "no error"; negated words no longer count) |
+| A maintainer adds `needs-info` by hand to a complete report, then the reporter edits | [#15](https://github.com/satyamshh967/issue-quality-bot/issues/15) | ✅ the bot leaves the maintainer's label and posts no comment |
+| A label that isn't a skip label (`needs-info`) is added | [#15](https://github.com/satyamshh967/issue-quality-bot/issues/15) | ✅ the run is skipped by the job's `if:` |
+| A vague report is labeled `question` afterwards | [#16](https://github.com/satyamshh967/issue-quality-bot/issues/16) | ✅ the bot deletes its comment and removes `needs-info` |
+| An issue is deleted after its run has started | (deleted) | ✅ the run ends green with `The issue is gone (HTTP 410)... Nothing to do.` |
+
 ## Other checks
 
 | Check | Tool | Result |
