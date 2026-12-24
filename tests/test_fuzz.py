@@ -36,6 +36,13 @@ def test_checker_never_crashes_and_splits_every_check(title: str | None, body: s
 
 
 @settings(max_examples=500, deadline=None)
+@given(body=markdownish)
+def test_windows_line_endings_never_change_the_result(body: str) -> None:
+    body = body.replace("\r", "")
+    assert check_issue("", body.replace("\n", "\r\n")) == check_issue("", body)
+
+
+@settings(max_examples=500, deadline=None)
 @given(title=any_text, body=any_text, replies=st.lists(st.text() | markdownish, min_size=1, max_size=3))
 def test_a_reply_never_makes_a_report_less_complete(title: str | None, body: str | None, replies: list[str]) -> None:
     assert set(check_issue(title, body, replies).missing) <= set(check_issue(title, body).missing)

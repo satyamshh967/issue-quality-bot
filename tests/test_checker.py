@@ -293,10 +293,56 @@ def test_evidence_still_needed_for_errors_or_incomplete_reports(body: str, title
 # --- markdown structure -----------------------------------------------------------------------
 
 
-def test_lines_inside_code_blocks_are_not_headings() -> None:
+@pytest.mark.parametrize("fence", ["```", "~~~", "````"])
+def test_lines_inside_code_blocks_are_not_headings(fence: str) -> None:
     # If "# my laptop config" were read as a heading, the Environment section would look empty.
-    body = "### Environment\n```\n# my laptop config\nram=16gb\n```"
-    assert Check.ENVIRONMENT not in missing(body)
+    assert Check.ENVIRONMENT not in missing(f"### Environment\n{fence}\n# my laptop config\nram=16gb\n{fence}")
+    assert Check.ENVIRONMENT in missing(f"{fence}\n### Environment\nfoo\n{fence}")
+    assert Check.ENVIRONMENT in missing(f"{fence}\nplatform: foo\n{fence}")
+    assert Check.ENVIRONMENT not in missing(f"{fence}\nfoo\n{fence}\n### Environment\nfoo")  # after it closes
+
+
+@pytest.mark.parametrize("line", ["Device: Pixel 8", "- **Platform:** Steam Deck", "* __Runtime__: custom build"])
+def test_a_label_with_its_value_on_one_line_counts(line: str) -> None:
+    assert Check.ENVIRONMENT not in missing(line)
+
+
+def test_a_label_with_a_placeholder_on_one_line_does_not_count() -> None:
+    assert missing("- OS: N/A\n**Steps to reproduce:** n/a\nExpected: tbd\nActual: -\n__Logs__: _No response_") == ALL
+    assert Check.EXPECTED_VS_ACTUAL not in missing("Expected: a popup\nActual: nothing")
+
+
+# Every heading and word the rules name, alone, so none can be dropped or shadowed unnoticed.
+@pytest.mark.parametrize(
+    ("check", "headings"),
+    [
+        (Check.STEPS_TO_REPRODUCE, "Reproduction|Repro|Steps|What did you do?|Test case|Testcase|Gist|Fiddle|Playground"),
+        (Check.EXPECTED_VS_ACTUAL, "Actual|Current behavior|What happens|What went wrong|What is shown instead"
+         "|What did you see?|What I saw|Observed|Describe the bug|Description|Problem|Output|Result"),
+        (Check.ENVIRONMENT, "Environment|Env|System info|Version|Platform|OS|Operating system|Browser|Device|Runtime"
+         "|Desktop|Smartphone"),
+        (Check.EVIDENCE, "Log|Logs|Error|Exception|Stack|Trace|Screenshots|Evidence|Output|Crash|Console|Image|Video"
+         "|Recording"),
+    ],
+)
+def test_every_heading_counts(check: Check, headings: str) -> None:
+    other_half = "### Expected\nfoo\n" if check == Check.EXPECTED_VS_ACTUAL else ""
+    assert [h for h in headings.split("|") if check in missing(f"{other_half}### {h}\nfoo")] == []
+
+
+def test_every_environment_name_counts() -> None:
+    names = (
+        "Windows|macOS|mac os|OS X|OSX|Linux|Ubuntu|Debian|Fedora|CentOS|Android|iOS|iPadOS|Chrome|Chromium|Firefox"
+        "|Safari|Microsoft Edge|MS Edge|Opera|Brave|Node|Node.js|nodejs|Python|Java|JDK|dotnet|.NET|Ruby|PHP|Deno|Bun"
+        "|golang|rustc|Kotlin|Swift|version 3|version: v3|v2.4|2.4.1"
+    )
+    assert [n for n in names.split("|") if Check.ENVIRONMENT in missing(f"I use {n} here.")] == []
+
+
+def test_log_style_code_blocks_are_not_steps_but_code_is() -> None:
+    logs = "text|txt|log|logs|console|output|plaintext|shell|sh|bash|zsh|powershell|pwsh|cmd|bat|diff"
+    assert [x for x in logs.split("|") if Check.STEPS_TO_REPRODUCE not in missing(f"```{x}\nfoo\n```")] == []
+    assert Check.STEPS_TO_REPRODUCE not in missing("```js\nfoo\n```")
 
 
 @pytest.mark.parametrize("unit", ["a", "![a](", "![a", "`", "~~~", "http://", "<details"])

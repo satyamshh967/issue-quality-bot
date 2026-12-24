@@ -120,6 +120,12 @@ def test_complete_new_issue_is_labeled_without_a_comment(client: Any) -> None:
     assert summary == "Checked #3: missing nothing -> ready-for-triage"
 
 
+def test_the_title_is_checked_too(client: Any) -> None:
+    payload = event()
+    payload["issue"]["title"] = "TypeError: x is undefined on Windows 11"
+    assert bot.handle_event(payload, client) == "Checked #3: missing steps_to_reproduce, expected_vs_actual -> needs-info"
+
+
 def test_fixed_issue_gets_thanks_and_label_swap(client: Any) -> None:
     client.find_bot_comment.return_value = {"id": 99, "body": f"{MARKER}\nplease add..."}
     client.get_labels.return_value = ["needs-info", "bug"]
@@ -202,6 +208,11 @@ def test_replies_and_reopening_matter_only_where_the_bot_set_a_label(
 
     assert "the bot hasn't labeled this issue" in bot.handle_event(payload, client)
     assert {c[0] for c in client.method_calls} <= {"get_labels", "labeled_by_bot"}
+
+
+def test_an_edited_reply_is_checked_again(client: Any) -> None:
+    client.get_labels.return_value = ["needs-info"]
+    assert bot.handle_event(comment_event(action="edited"), client).startswith("Checked #3")
 
 
 def test_chat_on_a_complete_report_changes_nothing(client: Any) -> None:
@@ -425,14 +436,23 @@ def test_main_hints_at_permissions_on_403(actions_env: Any, capsys: pytest.Captu
     assert "Resource not accessible by integration" in out  # GitHub's reason, e.g. vs a rate limit
 
 
+@pytest.mark.parametrize("status", [404, 410])
 def test_main_treats_a_deleted_issue_as_nothing_to_do(
-    actions_env: Any, capsys: pytest.CaptureFixture[str]
+    actions_env: Any, capsys: pytest.CaptureFixture[str], status: int
 ) -> None:
     response = requests.Response()
-    response.status_code = 410
-    actions_env.get_labels.side_effect = requests.HTTPError("410 Gone", response=response)
+    response.status_code = status
+    actions_env.get_labels.side_effect = requests.HTTPError("Gone", response=response)
     assert bot.main() == 0
-    assert "::warning::The issue is gone (HTTP 410)" in capsys.readouterr().out
+    assert f"::warning::The issue is gone (HTTP {status})" in capsys.readouterr().out
+
+
+def test_main_uses_the_enterprise_api_url(actions_env: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[str] = []
+    monkeypatch.setenv("GITHUB_API_URL", "https://ghe.example/api/v3")
+    monkeypatch.setattr(bot, "GitHubClient", lambda *args: seen.extend(args) or actions_env)
+    assert bot.main() == 0
+    assert seen == ["t0ken", "octo/app", "https://ghe.example/api/v3"]
 
 
 def test_main_reports_network_errors(actions_env: Any, capsys: pytest.CaptureFixture[str]) -> None:

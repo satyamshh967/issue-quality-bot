@@ -52,7 +52,10 @@ _PLACEHOLDER = re.compile(
     r"|if applicable, add screenshots|add any other context about the problem"
     r"|steps to reproduce the behaviou?r|replace this line).*$"
     r"|^[ \t]*\d+[.)][ \t]*see error\.?[ \t]*$"
-    r"|^[ \t]*(?:_no response_|n/?a|none|nothing|idk|tbd|todo|-+)[ \t]*\.?[ \t]*$",
+    r"|^[ \t]*(?:_no response_|n/?a|none|nothing|idk|tbd|todo|-+)[ \t]*\.?[ \t]*$"
+    # The same on one line, "- **OS:** N/A". Not "Actual: nothing", which can be the answer.
+    r"|^[ \t]*(?:[-*+][ \t]+)?(?:\*\*|__)?[A-Za-z][\w /&'.-]{0,40}?(?:\*\*|__)?[ \t]*:(?:\*\*|__)?[ \t]*"
+    r"(?:_no response_|n/?a|idk|tbd|todo|-+)[ \t]*\.?[ \t]*$",
     re.I | re.M,
 )
 _EMPTY_FENCE = re.compile(r"^ {0,3}(`{3,}+|~{3,}+)[^\n]*\n(?:[ \t]*\n)*? {0,3}\1[ \t]*$", re.M)
