@@ -16,7 +16,7 @@ and the bot answers in about 10 seconds.
 
 ## What you can expect from it
 
-- **It stays quiet when a report is fine.** It accepted 71 of 87 real bug reports from 18 projects,
+- **It stays quiet when a report is fine.** It accepted 123 of 154 real bug reports from 25 projects,
   including vscode, cpython, rust and kubernetes, [without asking for anything](#how-accurate-is-it).
 - **One comment per issue, ever.** It edits that comment instead of posting another.
 - **Reporters can just reply.** They don't need to know that issues can be edited.
@@ -194,14 +194,13 @@ jobs:
 
 ## How accurate is it?
 
-It accepts 71 of 87 real bug reports (82%) as they are. Most of the other 16 never say what should
-have happened or which version they use, so asking for that is fair.
+It accepts 123 of 154 real bug reports (80%) as they are. When it asks for something, that is most
+often what should have happened, the steps or the version.
 
-| Reports | Projects | Used for |
-|---|---|---|
-| 30 | vscode, next.js, cpython, react, deno, pandas | tuning the rules |
-| 30 | go, rust, kubernetes, node, tauri, requests | checking them on reports held back from tuning |
-| 27 | godot, terminal, cargo, prisma, svelte, electron | a final check on unseen reports |
+| Reports | Projects | Used for | Accepted |
+|---|---|---|---|
+| 87 | vscode, next.js, cpython, react, deno, pandas, go, rust, kubernetes, node, tauri, requests, godot, terminal, cargo, prisma, svelte, electron | 1.0: 30 to tune the rules, 57 to check them | 71 (82%) |
+| 67 | typescript, astro, helix, terraform, compose, ollama, pytest | 1.1: the newest issues labeled as bugs, none used for tuning | 52 (78%) |
 
 If it asks for something your report already has, that's a bug:
 [please report it](https://github.com/satyamshh967/issue-quality-bot/issues/new/choose).

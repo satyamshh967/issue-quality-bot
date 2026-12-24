@@ -186,7 +186,7 @@ _RULES: dict[Check, tuple[tuple[re.Pattern[str], re.Pattern[str]], ...]] = {
         (
             _ci(
                 r"actual"  # "Output" under "Expected output" is not the actual behaviour
-                r"|^(?!.*expect).*(?:current|happen|instead|\bsee\b|\bsaw\b|observed|descri(?:be|ption)"
+                r"|^(?!.*expect).*(?:current|happen|wrong|instead|\bsee\b|\bsaw\b|observed|descri(?:be|ption)"
                 r"|problem|output|result)"
             ),
             _ACTUAL,

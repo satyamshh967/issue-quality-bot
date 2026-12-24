@@ -15,6 +15,7 @@ reporters to reply, and the 1.0 workflow doesn't listen for replies. Everything 
 - **Run summary.** Every run writes its verdict to the run's summary page.
 - **Reopened and relabeled issues** are checked straight away: a reopened issue that still lacked
   details, and an issue whose last skip label (`question`, ...) is removed.
+- **"What went wrong" headings** count as the actual behavior.
 - **Removed labels stay off.** If a maintainer removes `needs-info` or `ready-for-triage` by hand,
   the bot no longer puts it back at the next edit.
 

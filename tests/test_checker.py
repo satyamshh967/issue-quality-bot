@@ -146,6 +146,7 @@ def test_steps_missing(body: str) -> None:
         # Go-style and Node-style issue templates
         "### What did you see happen?\nA panic.\n### What did you expect to see?\nNo panic.",
         "### What is the expected behavior?\nIt resolves.\n### What do you see instead?\nIt hangs.",
+        "## What went wrong\nThe mesh is black.\n## What I expected\nA lit mesh.",  # Bevy
         "It used to work in v1.2, but now I get a blank page.",  # regression: before = expected
         "This works...\n```js\nf(1)\n```\n...but this fails:\n```js\nf(2)\n```",
         "Regression since 2.0: the button shows the wrong label instead of Save.",
@@ -162,6 +163,7 @@ def test_expected_vs_actual_found(body: str) -> None:
         "It crashes when I click save.",
         "### Expected behavior\n\n### Actual behavior\n_No response_",
         "I worked around it by restarting, but it shows a blank page.",  # no expectation stated
+        "## What went wrong\nThe mesh is black.",
     ],
 )
 def test_expected_vs_actual_missing(body: str) -> None:
