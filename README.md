@@ -112,6 +112,21 @@ Notes:
 - **Stricter pinning.** For a stricter supply chain, pin the action to a commit SHA instead of
   `@v1`, for example `satyamshh967/issue-quality-bot@<sha> # v1`.
 
+### Try it first, without touching your issues
+
+Add `dry-run: true` and lower the permission to `issues: read`. The bot then only reads. Each
+run's summary page shows its verdict and the exact comment it would post. Remove both changes
+when you like what you see.
+
+```yaml
+    permissions:
+      issues: read
+    steps:
+      - uses: satyamshh967/issue-quality-bot@v1
+        with:
+          dry-run: true
+```
+
 ## Configuration
 
 Everything is optional. Without inputs the bot behaves exactly as described above.
@@ -121,6 +136,7 @@ Everything is optional. Without inputs the bot behaves exactly as described abov
 | `needs-info-label` | `needs-info` | Label for incomplete reports |
 | `ready-label` | `ready-for-triage` | Label for complete reports |
 | `skip-labels` | `question, enhancement, documentation` | Comma-separated labels that mean "not a bug report". Replaces the default list |
+| `dry-run` | `false` | `true` changes nothing: the run's summary page shows the verdict and the comment it would post |
 
 ```yaml
     steps:

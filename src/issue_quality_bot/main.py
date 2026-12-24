@@ -13,7 +13,7 @@ from typing import Any
 import requests
 
 from issue_quality_bot.checker import check_issue
-from issue_quality_bot.github_client import GitHubClient
+from issue_quality_bot.github_client import DryRunClient, GitHubClient
 from issue_quality_bot.messages import build_comment
 
 NEEDS_INFO = "needs-info"
@@ -34,6 +34,7 @@ class Settings:
     needs_info: str = NEEDS_INFO
     ready: str = READY
     skip_labels: frozenset[str] = SKIP_LABELS  # lowercase
+    dry_run: bool = False
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> "Settings":
@@ -46,12 +47,19 @@ class Settings:
             needs_info=env.get("INPUT_NEEDS_INFO_LABEL", "").strip() or NEEDS_INFO,
             ready=env.get("INPUT_READY_LABEL", "").strip() or READY,
             skip_labels=frozenset(skip) or SKIP_LABELS,
+            dry_run=_flag(env.get("INPUT_DRY_RUN", "")),
         )
         if settings.needs_info.lower() == settings.ready.lower():
             raise ValueError("needs-info-label and ready-label must be different labels")
         if {settings.needs_info.lower(), settings.ready.lower()} & settings.skip_labels:
             raise ValueError("skip-labels can't include the needs-info or ready label")
         return settings
+
+
+def _flag(value: str) -> bool:
+    if value.strip().lower() not in ("", "true", "false"):
+        raise ValueError(f"dry-run must be true or false, not {value.strip()!r}")
+    return value.strip().lower() == "true"
 
 
 def handle_event(event: dict[str, Any], client: GitHubClient, settings: Settings = Settings()) -> str:
@@ -150,9 +158,9 @@ def main() -> int:
         return 1
 
     api_url = os.environ.get("GITHUB_API_URL") or "https://api.github.com"
-    client = GitHubClient(env["GITHUB_TOKEN"], env["GITHUB_REPOSITORY"], api_url)
+    client = (DryRunClient if settings.dry_run else GitHubClient)(env["GITHUB_TOKEN"], env["GITHUB_REPOSITORY"], api_url)
     try:
-        print(handle_event(event, client, settings))
+        summary = handle_event(event, client, settings)
     except requests.RequestException as error:
         response = error.response
         status = response.status_code if response is not None else None
@@ -163,6 +171,14 @@ def main() -> int:
         said = f" GitHub said: {response.text[:300]}" if response is not None and response.text else ""
         print(f"::error::GitHub API request failed: {error}.{hint}{said}")
         return 1
+
+    if isinstance(client, DryRunClient):
+        would = [f"Would {action}" for action in client.would] or ["Would change nothing"]
+        summary = "\n\n".join([f"Dry run, nothing was changed. {summary}", *would])
+    print(summary)
+    if path := os.environ.get("GITHUB_STEP_SUMMARY"):  # shown on the run's page
+        with open(path, "a", encoding="utf-8") as file:
+            file.write(f"### Issue quality bot\n\n{summary}\n")
     return 0
 
 

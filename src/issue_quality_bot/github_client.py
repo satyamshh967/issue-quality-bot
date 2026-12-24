@@ -129,3 +129,38 @@ class GitHubClient:
     def remove_label(self, issue_number: int, name: str) -> None:
         """Remove a label from the issue. Does nothing if the issue doesn't have it."""
         self._request("DELETE", f"/issues/{issue_number}/labels/{quote(name, safe='')}", allow=(404,))
+
+
+class DryRunClient(GitHubClient):
+    """Reads like `GitHubClient`, but makes no changes: it records each write in `would` instead.
+
+    Lets a maintainer try the bot on real issues, even with only `issues: read`.
+    """
+
+    def __init__(self, token: str, repo: str, api_url: str = "https://api.github.com") -> None:
+        """Same arguments as `GitHubClient`."""
+        super().__init__(token, repo, api_url)
+        self.would: list[str] = []
+
+    def create_comment(self, issue_number: int, body: str) -> None:
+        """Record the comment instead of posting it."""
+        self.would.append(f"post this comment on #{issue_number}:\n\n{body}")
+
+    def delete_comment(self, comment_id: int) -> None:
+        """Record the deletion instead of making it."""
+        self.would.append(f"delete its comment {comment_id}")
+
+    def update_comment(self, comment_id: int, body: str) -> None:
+        """Record the new text instead of saving it."""
+        self.would.append(f"change its comment {comment_id} to:\n\n{body}")
+
+    def ensure_label(self, name: str, color: str, description: str) -> None:
+        """Do nothing: `add_labels` records the label."""
+
+    def add_labels(self, issue_number: int, names: list[str]) -> None:
+        """Record the labels instead of adding them."""
+        self.would.append(f"add the label {', '.join(names)}")
+
+    def remove_label(self, issue_number: int, name: str) -> None:
+        """Record the removal instead of making it."""
+        self.would.append(f"remove the label {name}")

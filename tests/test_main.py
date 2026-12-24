@@ -5,6 +5,7 @@ from unittest.mock import create_autospec
 
 import pytest
 import requests
+import responses
 
 from issue_quality_bot import main as bot
 from issue_quality_bot.github_client import GitHubClient
@@ -364,3 +365,55 @@ def test_main_reports_network_errors(actions_env: Any, capsys: pytest.CaptureFix
     out = capsys.readouterr().out
     assert "::error::GitHub API request failed: connection refused" in out
     assert "permissions" not in out
+
+
+# --- dry run and the run summary --------------------------------------------------------------
+
+
+def test_main_writes_the_verdict_to_the_run_summary(
+    actions_env: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    summary = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    assert bot.main() == 0
+    assert "Checked #3: missing steps_to_reproduce" in summary.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [(BAD, "Would add the label needs-info"), (GOOD, "Would add the label ready-for-triage")],
+)
+def test_dry_run_reads_the_real_api_and_only_reports_what_it_would_do(
+    actions_env: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    body: str,
+    expected: str,
+) -> None:
+    (tmp_path / "event.json").write_text(json.dumps(event(body=body)), encoding="utf-8")
+    monkeypatch.setenv("INPUT_DRY_RUN", "True")
+    repo = "https://api.github.com/repos/octo/app/issues/3"
+    with responses.RequestsMock() as api:  # only reads are registered: any write would fail
+        api.get(f"{repo}/comments", json=[])
+        api.get(f"{repo}/comments", json=[])
+        api.get(f"{repo}/labels", json=[])
+        assert bot.main() == 0
+
+    out = capsys.readouterr().out
+    assert out.startswith("Dry run, nothing was changed. Checked #3") and expected in out
+    assert actions_env.method_calls == []  # the patched writing client was never used
+
+
+def test_dry_run_that_changes_nothing_says_so(
+    actions_env: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("INPUT_DRY_RUN", "true")
+    monkeypatch.setattr(bot, "handle_event", lambda *args: "Skipped #3: the issue is closed")
+    assert bot.main() == 0
+    assert "Would change nothing" in capsys.readouterr().out
+
+
+def test_dry_run_input_must_be_a_boolean() -> None:
+    with pytest.raises(ValueError, match="dry-run must be true or false, not 'yes'"):
+        bot.Settings.from_env({"INPUT_DRY_RUN": "yes"})

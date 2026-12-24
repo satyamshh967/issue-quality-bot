@@ -5,7 +5,7 @@ import requests
 import responses
 from responses import matchers
 
-from issue_quality_bot.github_client import GitHubClient
+from issue_quality_bot.github_client import DryRunClient, GitHubClient
 from issue_quality_bot.messages import MARKER
 
 REPO = "https://api.github.com/repos/octo/app"
@@ -271,3 +271,27 @@ def test_remove_label_raises_on_server_error(api: responses.RequestsMock, client
 def test_custom_api_url(api: responses.RequestsMock) -> None:
     api.post("https://ghe.example.com/api/v3/repos/octo/app/issues/1/labels", json=[])
     GitHubClient("t", "octo/app", api_url="https://ghe.example.com/api/v3/").add_labels(1, ["x"])
+
+
+# --- dry run ----------------------------------------------------------------------------------
+
+
+def test_dry_run_client_reads_but_never_writes(api: responses.RequestsMock) -> None:
+    client = DryRunClient(token="t0ken", repo="octo/app")
+    api.get(f"{REPO}/issues/1/labels", json=[{"name": "bug"}])  # reads still go to the API
+    assert client.get_labels(1) == ["bug"]
+
+    # No write is registered with the mock, so any real request would fail the test.
+    client.create_comment(1, "hello")
+    client.update_comment(7, "new")
+    client.delete_comment(7)
+    client.ensure_label("needs-info", "d93f0b", "x")
+    client.add_labels(1, ["needs-info"])
+    client.remove_label(1, "ready-for-triage")
+    assert client.would == [
+        "post this comment on #1:\n\nhello",
+        "change its comment 7 to:\n\nnew",
+        "delete its comment 7",
+        "add the label needs-info",
+        "remove the label ready-for-triage",
+    ]

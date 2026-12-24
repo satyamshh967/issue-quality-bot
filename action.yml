@@ -21,6 +21,12 @@ inputs:
       (any capitals). Replaces the default `question, enhancement, documentation`.
     required: false
     default: ""
+  dry-run:
+    description: >-
+      `true` to change nothing and only report, in the run log and summary, what the bot would do.
+      Works with `issues: read`. Default `false`.
+    required: false
+    default: "false"
 
 runs:
   using: composite
@@ -57,6 +63,7 @@ runs:
         INPUT_NEEDS_INFO_LABEL: ${{ inputs.needs-info-label }}
         INPUT_READY_LABEL: ${{ inputs.ready-label }}
         INPUT_SKIP_LABELS: ${{ inputs.skip-labels }}
+        INPUT_DRY_RUN: ${{ inputs.dry-run }}
       run: |
         sep=":"; if [ "$RUNNER_OS" = "Windows" ]; then sep=";"; fi
         PYTHONPATH="$ACTION_PATH/src$sep$DEPS" "$PYTHON" -m issue_quality_bot.main
