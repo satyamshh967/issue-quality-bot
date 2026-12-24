@@ -227,6 +227,60 @@ def test_issues_with_a_skip_label_are_only_read(client: Any, payload: dict[str, 
     assert [c[0] for c in client.method_calls] == ["find_bot_comment", "get_labels"]
 
 
+# --- settings from the action's inputs --------------------------------------------------------
+
+
+def test_blank_inputs_keep_v1_behavior() -> None:
+    assert bot.Settings.from_env({"INPUT_SKIP_LABELS": " , ", "INPUT_READY_LABEL": " "}) == bot.Settings()
+
+
+def test_inputs_are_read_and_trimmed() -> None:
+    settings = bot.Settings.from_env(
+        {"INPUT_NEEDS_INFO_LABEL": " status: needs info ", "INPUT_READY_LABEL": "triage", "INPUT_SKIP_LABELS": "Feature, docs"}
+    )
+    assert settings == bot.Settings("status: needs info", "triage", frozenset({"feature", "docs"}))
+
+
+@pytest.mark.parametrize(
+    "env",
+    [
+        {"INPUT_NEEDS_INFO_LABEL": "Triage", "INPUT_READY_LABEL": "triage"},
+        {"INPUT_SKIP_LABELS": "question, Needs-Info"},
+    ],
+)
+def test_inputs_that_make_no_sense_are_refused(env: dict[str, str]) -> None:
+    with pytest.raises(ValueError):
+        bot.Settings.from_env(env)
+
+
+CUSTOM = bot.Settings("status: needs info", "status: triage", frozenset({"kind/feature"}))
+
+
+def test_custom_labels_are_used(client: Any) -> None:
+    client.get_labels.return_value = ["Status: Triage"]
+    summary = bot.handle_event(event(action="edited"), client, CUSTOM)
+
+    client.ensure_label.assert_called_once_with("status: needs info", *bot.LABELS["needs-info"])
+    client.add_labels.assert_called_once_with(3, ["status: needs info"])
+    client.remove_label.assert_called_once_with(3, "Status: Triage")
+    assert summary.endswith("-> status: needs info")
+
+
+def test_custom_skip_labels_replace_the_defaults(client: Any) -> None:
+    assert "so not a bug report" in bot.handle_event(event(labels=("kind/feature",)), client, CUSTOM)
+    client.reset_mock()
+    assert bot.handle_event(event(labels=("question",)), client, CUSTOM).startswith("Checked #3")
+
+
+def test_main_refuses_invalid_inputs(
+    actions_env: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("INPUT_READY_LABEL", "needs-info")
+    assert bot.main() == 1
+    assert "::error::Invalid action input: needs-info-label and ready-label" in capsys.readouterr().out
+    actions_env.get_labels.assert_not_called()
+
+
 # --- skipped events ---------------------------------------------------------------------------
 
 

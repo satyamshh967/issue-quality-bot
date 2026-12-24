@@ -5,6 +5,23 @@ branding:
   icon: check-square
   color: green
 
+# All optional. Left blank, each keeps the v1 behavior shown in its description.
+inputs:
+  needs-info-label:
+    description: Label for incomplete reports. Default `needs-info`.
+    required: false
+    default: ""
+  ready-label:
+    description: Label for complete reports. Default `ready-for-triage`.
+    required: false
+    default: ""
+  skip-labels:
+    description: >-
+      Comma-separated labels that mean "not a bug report", so the bot leaves the issue alone
+      (any capitals). Replaces the default `question, enhancement, documentation`.
+    required: false
+    default: ""
+
 runs:
   using: composite
   steps:
@@ -37,6 +54,9 @@ runs:
         ACTION_PATH: ${{ github.action_path }}
         PYTHON: ${{ steps.python.outputs.python-path }}
         DEPS: ${{ runner.temp }}/issue-quality-bot-deps
+        INPUT_NEEDS_INFO_LABEL: ${{ inputs.needs-info-label }}
+        INPUT_READY_LABEL: ${{ inputs.ready-label }}
+        INPUT_SKIP_LABELS: ${{ inputs.skip-labels }}
       run: |
         sep=":"; if [ "$RUNNER_OS" = "Windows" ]; then sep=";"; fi
         PYTHONPATH="$ACTION_PATH/src$sep$DEPS" "$PYTHON" -m issue_quality_bot.main

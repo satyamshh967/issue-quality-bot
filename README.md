@@ -114,18 +114,27 @@ Notes:
 
 ## Configuration
 
-Version 1 has no options. These values are fixed:
+Everything is optional. Without inputs the bot behaves exactly as described above.
 
-| What | Value |
-|---|---|
-| Labels that make the bot skip an issue | `question`, `enhancement`, `documentation` (any capitals) |
-| Label for incomplete reports | `needs-info` |
-| Label for complete reports | `ready-for-triage` |
-| Events | `opened`, `edited`, `labeled` with one of the skip labels, and comments by the reporter |
+| Input | Default | What it does |
+|---|---|---|
+| `needs-info-label` | `needs-info` | Label for incomplete reports |
+| `ready-label` | `ready-for-triage` | Label for complete reports |
+| `skip-labels` | `question, enhancement, documentation` | Comma-separated labels that mean "not a bug report". Replaces the default list |
+
+```yaml
+    steps:
+      - uses: satyamshh967/issue-quality-bot@v1
+        with:
+          needs-info-label: "status: needs info"
+          skip-labels: "kind/feature, kind/question"
+```
+
+If you change `skip-labels`, put the same labels in the job's `if:` list, so adding one of them
+starts a run that removes the bot's comment.
 
 To check only some issues, wrap the job's condition, for example:
-`if: (<the condition above>) && contains(github.event.issue.labels.*.name, 'bug')`. Per-repo configuration (custom
-sections, labels and messages) is planned. See [ROADMAP.md](ROADMAP.md).
+`if: (<the condition above>) && contains(github.event.issue.labels.*.name, 'bug')`.
 
 ## Demo
 

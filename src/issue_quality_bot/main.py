@@ -6,6 +6,8 @@ Run inside GitHub Actions as `python -m issue_quality_bot.main`.
 import json
 import os
 import sys
+from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any
 
 import requests
@@ -16,16 +18,43 @@ from issue_quality_bot.messages import build_comment
 
 NEEDS_INFO = "needs-info"
 READY = "ready-for-triage"
-LABELS = {  # name -> (color, description), used when the bot has to create the label
+LABELS = {  # default name -> (color, description), used when the bot has to create the label
     NEEDS_INFO: ("d93f0b", "The bug report is missing some details"),
     READY: ("0e8a16", "The bug report has everything needed for triage"),
 }
-SKIP_LABELS = {"question", "enhancement", "documentation"}  # not bug reports
+SKIP_LABELS = frozenset({"question", "enhancement", "documentation"})  # not bug reports
 ACTIONS = {"opened", "edited", "labeled"}  # `issues` events
 COMMENT_ACTIONS = {"created", "edited"}  # `issue_comment` events: the reporter may answer in a reply
 
 
-def handle_event(event: dict[str, Any], client: GitHubClient) -> str:
+@dataclass(frozen=True)
+class Settings:
+    """What a repository can change through the action's inputs. The defaults are v1's behavior."""
+
+    needs_info: str = NEEDS_INFO
+    ready: str = READY
+    skip_labels: frozenset[str] = SKIP_LABELS  # lowercase
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str]) -> "Settings":
+        """Read the action's inputs from `INPUT_*` variables; blank ones keep their default.
+
+        Raises `ValueError` with a message for the log when the inputs make no sense.
+        """
+        skip = {name.strip().lower() for name in env.get("INPUT_SKIP_LABELS", "").split(",") if name.strip()}
+        settings = cls(
+            needs_info=env.get("INPUT_NEEDS_INFO_LABEL", "").strip() or NEEDS_INFO,
+            ready=env.get("INPUT_READY_LABEL", "").strip() or READY,
+            skip_labels=frozenset(skip) or SKIP_LABELS,
+        )
+        if settings.needs_info.lower() == settings.ready.lower():
+            raise ValueError("needs-info-label and ready-label must be different labels")
+        if {settings.needs_info.lower(), settings.ready.lower()} & settings.skip_labels:
+            raise ValueError("skip-labels can't include the needs-info or ready label")
+        return settings
+
+
+def handle_event(event: dict[str, Any], client: GitHubClient, settings: Settings = Settings()) -> str:
     """Check the issue in an `issues` or `issue_comment` event and update the bot's comment and labels.
 
     Returns a one-line summary of what happened, for the log.
@@ -48,9 +77,9 @@ def handle_event(event: dict[str, Any], client: GitHubClient) -> str:
     if comment is not None and (comment.get("user") or {}).get("login") != user.get("login"):
         return f"Skipped #{number}: the comment is not by the reporter"
     payload_labels = {label.get("name", "").lower() for label in issue.get("labels") or []}
-    if skip := sorted(SKIP_LABELS & payload_labels):
+    if skip := sorted(settings.skip_labels & payload_labels):
         # Not a bug report (any more): make sure nothing of the bot's is left on it.
-        removed = _step_back(number, client)
+        removed = _step_back(number, client, settings)
         done = f"; removed the bot's {' and '.join(removed)}" if removed else ""
         return f"Skipped #{number}: labeled {', '.join(skip)}, so not a bug report{done}"
     if action == "labeled":
@@ -61,10 +90,13 @@ def handle_event(event: dict[str, Any], client: GitHubClient) -> str:
     # Fresh, not from the payload: that is a snapshot from when the event fired, and a run for an
     # earlier edit may have changed the labels since. Lowercase -> name as written ("Needs-Info").
     labels = {name.lower(): name for name in client.get_labels(number)}
-    add, remove = (READY, NEEDS_INFO) if result.passed else (NEEDS_INFO, READY)
-    if remove in labels and not client.labeled_by_bot(number, labels[remove]):
+    if result.passed:
+        add, remove, style = settings.ready, settings.needs_info, LABELS[READY]
+    else:
+        add, remove, style = settings.needs_info, settings.ready, LABELS[NEEDS_INFO]
+    if (theirs := labels.get(remove.lower())) and not client.labeled_by_bot(number, theirs):
         # A person set the opposite label by hand: their call wins over the heuristic.
-        return f"Skipped #{number}: {labels[remove]!r} was added by a person, so the bot leaves this issue alone"
+        return f"Skipped #{number}: {theirs!r} was added by a person, so the bot leaves this issue alone"
 
     body = build_comment(result)
     comment = client.find_bot_comment(number)
@@ -74,16 +106,16 @@ def handle_event(event: dict[str, Any], client: GitHubClient) -> str:
     elif (comment.get("body") or "").replace("\r\n", "\n") != body:
         client.update_comment(comment["id"], body)
 
-    if add not in labels:
-        client.ensure_label(add, *LABELS[add])
+    if add.lower() not in labels:
+        client.ensure_label(add, *style)
         client.add_labels(number, [add])
-    if remove in labels:
-        client.remove_label(number, labels[remove])
+    if theirs:
+        client.remove_label(number, theirs)
 
     return f"Checked #{number}: missing {', '.join(result.missing) or 'nothing'} -> {add}"
 
 
-def _step_back(number: int, client: GitHubClient) -> list[str]:
+def _step_back(number: int, client: GitHubClient, settings: Settings) -> list[str]:
     """Remove the bot's comment and labels from an issue that isn't a bug report. Returns what went."""
     removed = []
     comment = client.find_bot_comment(number)
@@ -91,7 +123,7 @@ def _step_back(number: int, client: GitHubClient) -> list[str]:
         client.delete_comment(comment["id"])
         removed.append("comment")
     labels = {name.lower(): name for name in client.get_labels(number)}
-    for ours in (NEEDS_INFO, READY):
+    for ours in (settings.needs_info.lower(), settings.ready.lower()):
         if ours in labels and client.labeled_by_bot(number, labels[ours]):  # never a person's
             client.remove_label(number, labels[ours])
             removed.append(f"label {labels[ours]}")
@@ -111,10 +143,16 @@ def main() -> int:
         print(f"::error::Could not read the event payload: {error}")
         return 1
 
+    try:
+        settings = Settings.from_env(os.environ)
+    except ValueError as error:
+        print(f"::error::Invalid action input: {error}")
+        return 1
+
     api_url = os.environ.get("GITHUB_API_URL") or "https://api.github.com"
     client = GitHubClient(env["GITHUB_TOKEN"], env["GITHUB_REPOSITORY"], api_url)
     try:
-        print(handle_event(event, client))
+        print(handle_event(event, client, settings))
     except requests.RequestException as error:
         response = error.response
         status = response.status_code if response is not None else None
