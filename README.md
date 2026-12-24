@@ -5,23 +5,23 @@
 [![Coverage: 100%](https://img.shields.io/badge/coverage-100%25-brightgreen.svg)](.github/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-A GitHub Action that checks new bug reports for the four details maintainers need. If any are
-missing, it asks the reporter for them in **one** friendly comment. It needs no setup beyond one
-workflow file, no secrets and no server.
+Someone opens an issue that says *"it crashes, please fix"*. About ten seconds later, this GitHub
+Action asks them for the steps, the version and the error, while they're still around to answer.
+When they do, the same comment becomes a thank-you and the issue is labeled `ready-for-triage`.
 
 ![A vague bug report, "The app crashes every time I click Save", gets one bot comment listing the four missing details with examples, and the needs-info label](docs/images/bot-asks.png)
 
 **Try it:** [open a bug report in this repository](https://github.com/satyamshh967/issue-quality-bot/issues/new)
 and the bot answers in about 10 seconds.
 
-## The problem
+## What you can expect from it
 
-Many bug reports arrive as *"It doesn't work, please fix"*. Before a maintainer can start on the
-fix, they have to ask for the steps, the versions and the error message, and then wait days for
-answers. Multiply that by hundreds of issues and triage becomes the bottleneck.
-
-issue-quality-bot asks those questions the moment the issue is opened, while the reporter is still
-around to answer them.
+- **It stays quiet when a report is fine.** It accepted 71 of 87 real bug reports from 18 projects,
+  including vscode, cpython, rust and kubernetes, [without asking for anything](#how-accurate-is-it).
+- **One comment per issue, ever.** It edits that comment instead of posting another.
+- **Reporters can just reply.** They don't need to know that issues can be edited.
+- **You overrule it with a label.** Add or remove its label by hand and it leaves the issue alone.
+- **Issue text stays on GitHub.** It uses plain rules, with no AI model, server or extra token.
 
 ### Why not just make issue-form fields required?
 
@@ -192,10 +192,23 @@ jobs:
             Add them and it stays open.
 ```
 
+## How accurate is it?
+
+It accepts 71 of 87 real bug reports (82%) as they are. Most of the other 16 never say what should
+have happened or which version they use, so asking for that is fair.
+
+| Reports | Projects | Used for |
+|---|---|---|
+| 30 | vscode, next.js, cpython, react, deno, pandas | tuning the rules |
+| 30 | go, rust, kubernetes, node, tauri, requests | checking them on reports held back from tuning |
+| 27 | godot, terminal, cargo, prisma, svelte, electron | a final check on unseen reports |
+
+If it asks for something your report already has, that's a bug:
+[please report it](https://github.com/satyamshh967/issue-quality-bot/issues/new/choose).
+
 ## Demo
 
-The bot runs on this repository. Live tests opened real issues and checked the bot's behavior,
-and every check passed in the end. These issues are worth a look:
+The bot runs on this repository, so you can see how it behaved on real issues:
 
 - [#32](https://github.com/satyamshh967/issue-quality-bot/issues/32): the demo in the screenshots
   above, from vague report to thank-you.
@@ -260,12 +273,6 @@ Layout:
 - `src/issue_quality_bot/messages.py` builds the comment text.
 - `src/issue_quality_bot/github_client.py` makes the GitHub REST calls.
 - `src/issue_quality_bot/main.py` reads the event and wires everything together.
-
-The checker was tuned on 30 real issues from six large projects (vscode, next.js, cpython, react,
-deno, pandas). It was then checked on 30 held-out issues from six others (go, rust, kubernetes,
-node, tauri, requests), and on a final unseen set of 27 (godot, terminal, cargo, prisma, svelte,
-electron). It accepts 71 of those 87 real reports (82%) as they are. Most of the rest never say
-what should have happened or which version they use, so asking for that is fair.
 
 ## License
 

@@ -1,5 +1,5 @@
 name: Issue Quality Bot
-description: Checks new bug reports for steps, expected vs actual, environment and evidence, and asks for what's missing.
+description: Asks bug reporters for the missing steps, version or error in one comment, and updates it when they answer.
 author: Satyam Sharma
 branding:
   icon: check-square
