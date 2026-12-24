@@ -220,9 +220,9 @@ def _found(
     heading: re.Pattern[str],
     signal: re.Pattern[str],
     sections: list[tuple[str, str]],
-    text: str,
+    texts: list[str],
 ) -> bool:
-    return any(heading.search(h) and c.strip() for h, c in sections) or bool(signal.search(text))
+    return any(heading.search(h) and c.strip() for h, c in sections) or any(map(signal.search, texts))
 
 
 # Quoted lines in a reply are someone else's words, often the bot's own examples.
@@ -237,12 +237,13 @@ def check_issue(title: str | None, body: str | None, replies: Sequence[str] = ()
     never make a report less complete. `None` or empty input is fine: everything is reported missing.
     """
     sections, text = _parse(_clean(body or ""))
-    report = text = f"{title or ''}\n{text}"
-    for reply in replies:  # parsed one by one: an unclosed "<!--" or code block must not hide the next
+    report = f"{title or ''}\n{text}"
+    texts = [report]
+    for reply in replies:  # kept apart: an unclosed "<!--" or code block must not swallow the next one
         more_sections, more_text = _parse(_clean(_QUOTE.sub("", reply)))
         sections += more_sections
-        text += f"\n\n{more_text}"
-    found = {check for check in Check if all(_found(h, s, sections, text) for h, s in _RULES[check])}
+        texts.append(more_text)
+    found = {check for check in Check if all(_found(h, s, sections, texts) for h, s in _RULES[check])}
     # A behaviour bug fully told by steps and expected vs actual needs no error output, unless it
     # mentions an error or crash: then that output is what maintainers need most. Later chat about
     # an error doesn't count, or it would reopen a report that was already complete.

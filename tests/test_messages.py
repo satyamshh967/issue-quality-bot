@@ -11,6 +11,11 @@ def result_missing(*missing: Check) -> CheckResult:
     return CheckResult(present=tuple(c for c in ALL if c not in missing), missing=missing)
 
 
+def test_marker_never_changes() -> None:
+    # Comments already posted carry this text. With another marker the bot would post a second one.
+    assert MARKER == "<!-- issue-quality-bot -->"
+
+
 @pytest.mark.parametrize("result", [COMPLETE, result_missing(*ALL)])
 def test_comment_starts_with_marker(result: CheckResult) -> None:
     assert build_comment(result).startswith(MARKER + "\n")

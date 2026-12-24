@@ -36,6 +36,12 @@ def test_checker_never_crashes_and_splits_every_check(title: str | None, body: s
 
 
 @settings(max_examples=500, deadline=None)
+@given(body=markdownish, replies=st.lists(markdownish, max_size=3))
+def test_replies_count_the_same_in_any_order(body: str, replies: list[str]) -> None:
+    assert check_issue("", body, replies) == check_issue("", body, replies[::-1])
+
+
+@settings(max_examples=500, deadline=None)
 @given(body=markdownish)
 def test_windows_line_endings_never_change_the_result(body: str) -> None:
     body = body.replace("\r", "")

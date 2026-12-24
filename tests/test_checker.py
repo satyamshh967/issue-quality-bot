@@ -63,6 +63,10 @@ def test_quoted_lines_in_a_reply_do_not_count() -> None:
     assert Check.ENVIRONMENT not in check_issue("", "It crashes.", [quote + "\n\nLinux, v3.0.1"]).missing
 
 
+def test_an_unclosed_code_block_in_one_reply_does_not_make_the_next_one_a_log() -> None:
+    assert set(check_issue("", "", ["```", "thanks!"]).missing) == ALL
+
+
 @pytest.mark.parametrize("body", ["It broke <!-- unclosed hint", "It broke\n```\nunclosed code block"])
 def test_an_unclosed_block_in_the_body_does_not_hide_a_reply(body: str) -> None:
     reply = "1. Open settings\n2. Click Save\n\n### Expected\nIt saves\n\n### Actual\nIt closes\n\n### OS\nWindows 11"
@@ -337,6 +341,52 @@ def test_every_environment_name_counts() -> None:
         "|golang|rustc|Kotlin|Swift|version 3|version: v3|v2.4|2.4.1"
     )
     assert [n for n in names.split("|") if Check.ENVIRONMENT in missing(f"I use {n} here.")] == []
+
+
+@pytest.mark.parametrize(
+    ("check", "phrases"),
+    [
+        (Check.STEPS_TO_REPRODUCE, "step to repro|steps to reproduce|how to reproduce|to reproduce|repro steps"
+         "|reproduction steps|reproducer|reproducible example|minimal example|minimal reproducible example"),
+        (Check.EXPECTED_VS_ACTUAL, "expect|expects|expected|expecting|expectation|should|supposed to|regression"
+         "|regressed|regresses|used to work|used to be|worked fine|worked correctly|worked before|worked in|worked on"
+         "|worked with|this works|works fine in|works correctly on|works as expected with|is not affected"
+         "|are not affected|was not affected"),
+        (Check.EVIDENCE, "https://x.io/a.png|https://x.io/a.jpg|https://x.io/a.jpeg|https://x.io/a.gif"
+         "|https://x.io/a.webp|https://github.com/user-attachments/assets/1|![](a)|<img src=a>|TypeError: a"
+         "|IOException: a|Traceback (most recent call last)|panic: a|ERROR|FATAL|exit 1|exits with code 1"
+         "|exited with status 1|segmentation fault|EPERM|ENOENT|EACCES|EEXIST|ECONNREFUSED|ECONNRESET|EADDRINUSE"
+         "|ETIMEDOUT"),
+    ],
+)
+def test_every_phrase_counts(check: Check, phrases: str) -> None:
+    other_half = "I got foo.\n" if check == Check.EXPECTED_VS_ACTUAL else ""
+    assert [p for p in phrases.split("|") if check in missing(f"{other_half}So {p} foo")] == []
+
+
+def test_every_way_to_say_what_happened_counts() -> None:
+    phrases = (
+        "actual|instead|got|observed|what happens|what happened|current behavior|current behaviour|result in"
+        "|results in|I get|I see|I saw|I'm getting|im seeing"
+    ).split("|")
+    verbs = (
+        "get|gets|see|saw|show|shows|showed|return|returns|returned|throw|throws|threw|crash|crashes|crashed|fail"
+        "|fails|failed|hang|hangs|freeze|freezes|error|errors"
+    ).split("|")
+    phrases += [f"but they {verb}" for verb in verbs]
+    assert [p for p in phrases if Check.EXPECTED_VS_ACTUAL in missing(f"I expected foo.\nSo {p} foo")] == []
+
+
+def test_every_error_word_asks_for_the_output() -> None:
+    words = (
+        "crash|crashes|error|errors|exception|exceptions|panic|panics|traceback|stack trace|stacktrace|segfault"
+        "|segfaults|segmentation fault|fatal|abort|aborts|aborted|core dump|core dumped"
+    )
+    body = "1. Open it\n2. Save it\n\nExpected: foo\nActual: bar"
+    assert Check.EVIDENCE not in missing(body)
+    # "segmentation fault" is itself proof, so it only has to not count as missing.
+    asked = [w for w in words.split("|") if Check.EVIDENCE in missing(f"{body}, then {w} foo")]
+    assert asked == [w for w in words.split("|") if w != "segmentation fault"]
 
 
 def test_log_style_code_blocks_are_not_steps_but_code_is() -> None:
