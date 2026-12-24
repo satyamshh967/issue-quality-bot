@@ -32,8 +32,8 @@ def test_lists_only_missing_items_in_check_order() -> None:
     assert text.index("Steps to reproduce") < text.index("Error output or screenshot")
 
 
-def test_asks_to_edit_the_issue_because_only_edits_trigger_a_recheck() -> None:
-    assert "edit the issue" in build_comment(result_missing(Check.ENVIRONMENT))
+def test_says_both_an_edit_and_a_reply_trigger_a_recheck() -> None:
+    assert "edit the issue or reply" in build_comment(result_missing(Check.ENVIRONMENT))
 
 
 def test_complete_comment_thanks_and_lists_nothing() -> None:

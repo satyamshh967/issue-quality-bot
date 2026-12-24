@@ -21,26 +21,32 @@ LABELS = {  # name -> (color, description), used when the bot has to create the 
     READY: ("0e8a16", "The bug report has everything needed for triage"),
 }
 SKIP_LABELS = {"question", "enhancement", "documentation"}  # not bug reports
-ACTIONS = {"opened", "edited", "labeled"}
+ACTIONS = {"opened", "edited", "labeled"}  # `issues` events
+COMMENT_ACTIONS = {"created", "edited"}  # `issue_comment` events: the reporter may answer in a reply
 
 
 def handle_event(event: dict[str, Any], client: GitHubClient) -> str:
-    """Check the issue in an `issues` event and update the bot's comment and the labels.
+    """Check the issue in an `issues` or `issue_comment` event and update the bot's comment and labels.
 
     Returns a one-line summary of what happened, for the log.
     """
     issue = event.get("issue")
     action = event.get("action")
-    if action not in ACTIONS or not isinstance(issue, dict):
-        return f"Skipped: not an opened, edited or labeled issue event (action={action!r})"
+    comment = event.get("comment")  # only in `issue_comment` events
+    if action not in (ACTIONS if comment is None else COMMENT_ACTIONS) or not isinstance(issue, dict):
+        return f"Skipped: not an issue event the bot handles (action={action!r})"
     number = issue.get("number")
     if not isinstance(number, int):
         return "Skipped: the event has no issue number"
+    if issue.get("pull_request"):
+        return f"Skipped #{number}: a pull request, not an issue"
     user = issue.get("user") or {}
     if user.get("type") == "Bot":
         return f"Skipped #{number}: opened by a bot ({user.get('login')})"
     if issue.get("state") != "open":
         return f"Skipped #{number}: the issue is {issue.get('state')}"
+    if comment is not None and (comment.get("user") or {}).get("login") != user.get("login"):
+        return f"Skipped #{number}: the comment is not by the reporter"
     payload_labels = {label.get("name", "").lower() for label in issue.get("labels") or []}
     if skip := sorted(SKIP_LABELS & payload_labels):
         # Not a bug report (any more): make sure nothing of the bot's is left on it.
@@ -50,7 +56,8 @@ def handle_event(event: dict[str, Any], client: GitHubClient) -> str:
     if action == "labeled":
         return f"Skipped #{number}: the label {(event.get('label') or {}).get('name')!r} changes nothing"
 
-    result = check_issue(issue.get("title"), issue.get("body"))
+    replies = client.comment_bodies_by(number, user["login"]) if user.get("login") else []
+    result = check_issue(issue.get("title"), issue.get("body"), replies)
     # Fresh, not from the payload: that is a snapshot from when the event fired, and a run for an
     # earlier edit may have changed the labels since. Lowercase -> name as written ("Needs-Info").
     labels = {name.lower(): name for name in client.get_labels(number)}

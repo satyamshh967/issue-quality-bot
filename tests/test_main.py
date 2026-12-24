@@ -40,6 +40,7 @@ def client() -> Any:
     # Autospec: calls with the wrong method names or arguments fail, like the real client would.
     fake = create_autospec(GitHubClient, instance=True)
     fake.find_bot_comment.return_value = None
+    fake.comment_bodies_by.return_value = []  # the reporter's replies
     fake.get_labels.return_value = []  # labels on the issue now, as the API reports them
     fake.labeled_by_bot.return_value = True  # labels were added by the bot unless a test says not
     return fake
@@ -74,6 +75,7 @@ def test_existing_comment_is_updated_not_duplicated(client: Any) -> None:
 def test_unchanged_result_makes_no_writes(client: Any) -> None:
     first = create_autospec(GitHubClient, instance=True)
     first.find_bot_comment.return_value = None
+    first.comment_bodies_by.return_value = []
     bot.handle_event(event(), first)
     posted = first.create_comment.call_args.args[1]
 
@@ -82,7 +84,7 @@ def test_unchanged_result_makes_no_writes(client: Any) -> None:
     client.get_labels.return_value = ["needs-info"]
     bot.handle_event(event(action="edited"), client)
 
-    assert [c[0] for c in client.method_calls] == ["get_labels", "find_bot_comment"]  # reads only
+    assert [c[0] for c in client.method_calls] == ["comment_bodies_by", "get_labels", "find_bot_comment"]  # reads only
 
 
 def test_report_that_loses_details_goes_back_to_needs_info(client: Any) -> None:
@@ -148,8 +150,47 @@ def test_a_label_set_by_a_person_wins(client: Any, body: str, human_label: str) 
     client.labeled_by_bot.return_value = False
     summary = bot.handle_event(event(body=body, action="edited"), client)
 
-    assert [c[0] for c in client.method_calls] == ["get_labels", "labeled_by_bot"]
+    assert [c[0] for c in client.method_calls] == ["comment_bodies_by", "get_labels", "labeled_by_bot"]
     assert f"{human_label!r} was added by a person" in summary
+
+
+# --- replies from the reporter ----------------------------------------------------------------
+
+
+def comment_event(login: str = "reporter", action: str = "created") -> dict[str, Any]:
+    return {**event(), "action": action, "comment": {"id": 50, "user": {"login": login, "type": "User"}}}
+
+
+def test_details_given_in_a_reply_complete_the_report(client: Any) -> None:
+    client.find_bot_comment.return_value = {"id": 99, "body": f"{MARKER}\nplease add..."}
+    client.get_labels.return_value = ["needs-info"]
+    client.comment_bodies_by.return_value = [GOOD]
+    summary = bot.handle_event(comment_event(), client)
+
+    client.comment_bodies_by.assert_called_once_with(3, "reporter")
+    assert "ready for triage" in client.update_comment.call_args.args[1]
+    client.remove_label.assert_called_once_with(3, "needs-info")
+    assert summary == "Checked #3: missing nothing -> ready-for-triage"
+
+
+def test_an_edit_still_counts_earlier_replies(client: Any) -> None:
+    client.comment_bodies_by.return_value = [GOOD]
+    bot.handle_event(event(action="edited"), client)
+    client.add_labels.assert_called_once_with(3, ["ready-for-triage"])
+
+
+@pytest.mark.parametrize(
+    ("payload", "reason"),
+    [
+        (comment_event(login="maintainer"), "the comment is not by the reporter"),
+        (comment_event(action="deleted"), "not an issue event the bot handles"),
+        (comment_event(action="opened"), "not an issue event the bot handles"),
+        ({**comment_event(), "issue": {**event()["issue"], "pull_request": {"url": "x"}}}, "a pull request"),
+    ],
+)
+def test_other_comments_are_ignored(client: Any, payload: dict[str, Any], reason: str) -> None:
+    assert reason in bot.handle_event(payload, client)
+    assert client.method_calls == []
 
 
 # --- relabeled as not a bug -------------------------------------------------------------------
@@ -194,8 +235,8 @@ def test_issues_with_a_skip_label_are_only_read(client: Any, payload: dict[str, 
     [
         (event(user_type="Bot"), "opened by a bot"),
         (event(state="closed"), "the issue is closed"),
-        (event(action="closed"), "not an opened, edited or labeled issue event"),
-        ({"action": "opened"}, "not an opened, edited or labeled issue event"),
+        (event(action="closed"), "not an issue event the bot handles"),
+        ({"action": "opened"}, "not an issue event the bot handles"),
         ({**event(action="labeled"), "label": {"name": "bug"}}, "the label 'bug' changes nothing"),
         ({"action": "opened", "issue": {"title": "no number"}}, "no issue number"),
     ],

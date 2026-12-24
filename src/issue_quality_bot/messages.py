@@ -40,7 +40,7 @@ def build_comment(result: CheckResult) -> str:
     return (
         f"{MARKER}\n"
         "Thanks for reporting this! To help maintainers reproduce and fix it faster, "
-        "could you edit the issue to add:\n\n"
+        "could you add the following? Edit the issue or reply below, either works:\n\n"
         f"{asks}\n\n"
-        "This comment updates automatically when you edit the issue."
+        "This comment updates automatically when you edit the issue or reply."
     )

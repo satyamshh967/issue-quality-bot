@@ -108,6 +108,22 @@ def test_follows_pagination(api: responses.RequestsMock, client: GitHubClient) -
 # --- comments ---------------------------------------------------------------------------------
 
 
+def test_comment_bodies_by_returns_only_that_users_comments(
+    api: responses.RequestsMock, client: GitHubClient
+) -> None:
+    api.get(
+        f"{REPO}/issues/1/comments",
+        json=[
+            {"id": 1, "body": "v1.2.3 on Linux", "user": HUMAN},
+            {"id": 2, "body": "me too", "user": {"login": "other", "type": "User"}},
+            {"id": 3, "body": MARKER, "user": BOT},
+            {"id": 4, "body": None, "user": HUMAN},
+            {"id": 5, "body": "ghost", "user": None},
+        ],
+    )
+    assert client.comment_bodies_by(1, "someone") == ["v1.2.3 on Linux", ""]
+
+
 def test_create_comment(api: responses.RequestsMock, client: GitHubClient) -> None:
     api.post(
         f"{REPO}/issues/3/comments",

@@ -15,6 +15,7 @@ error or crash: for those, the description is the evidence.
 """
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -221,12 +222,18 @@ def _found(
     return any(heading.search(h) and c.strip() for h, c in sections) or bool(signal.search(text))
 
 
-def check_issue(title: str | None, body: str | None) -> CheckResult:
+# Quoted lines in a reply are someone else's words, often the bot's own examples.
+_QUOTE = re.compile(r"^[ \t]*>.*$", re.M)
+
+
+def check_issue(title: str | None, body: str | None, replies: Sequence[str] = ()) -> CheckResult:
     """Check a bug report's title and body for the four pieces of information in `Check`.
 
+    `replies` are the reporter's own comments, which count like the body, minus quoted lines.
     `None` or empty input is fine: everything is reported missing.
     """
-    sections, text = _parse(_clean(body or ""))
+    body = "\n\n".join([body or "", *(_QUOTE.sub("", reply) for reply in replies)])
+    sections, text = _parse(_clean(body))
     text = f"{title or ''}\n{text}"
     found = {check for check in Check if all(_found(h, s, sections, text) for h, s in _RULES[check])}
     # A behaviour bug fully told by steps and expected vs actual needs no error output, unless it

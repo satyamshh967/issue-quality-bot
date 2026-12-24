@@ -41,12 +41,14 @@ def test_checker_never_crashes_and_splits_every_check(title: str | None, body: s
     body=any_text,
     labels=st.lists(st.text(max_size=20) | st.sampled_from(["needs-info", "Ready-For-Triage", "bug"])),
     has_comment=st.booleans(),
+    replies=st.lists(st.text() | markdownish, max_size=3),
 )
 def test_bot_posts_at_most_one_fixed_comment(
-    title: str | None, body: str | None, labels: list[str], has_comment: bool
+    title: str | None, body: str | None, labels: list[str], has_comment: bool, replies: list[str]
 ) -> None:
     client: Any = create_autospec(GitHubClient, instance=True)
     client.find_bot_comment.return_value = {"id": 1, "body": "old"} if has_comment else None
+    client.comment_bodies_by.return_value = replies
     client.get_labels.return_value = labels
     event = {
         "action": "edited",

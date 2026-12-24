@@ -3,16 +3,23 @@ name: Issue check
 on:
   issues:
     types: [opened, edited, labeled]
+  issue_comment: # the reporter may answer the bot in a reply instead of an edit
+    types: [created, edited]
 
 permissions: {} # deny everything by default; the job below asks for only what it needs
 
 jobs:
   check:
-    # Labels matter only when they mark the issue as not a bug: the bot then removes its comment
-    # and labels. Expression string comparisons ignore case, so "Question" matches too.
+    # Comments matter only from the reporter, on an issue (not a pull request). Labels matter only
+    # when they mark the issue as not a bug: the bot then removes its comment and labels.
+    # Expression string comparisons ignore case, so "Question" matches too.
     if: >-
-      github.event.action != 'labeled' ||
-      contains(fromJSON('["question", "enhancement", "documentation"]'), github.event.label.name)
+      github.event_name == 'issue_comment'
+      && !github.event.issue.pull_request
+      && github.event.comment.user.login == github.event.issue.user.login
+      || github.event_name == 'issues'
+      && (github.event.action != 'labeled'
+      || contains(fromJSON('["question", "enhancement", "documentation"]'), github.event.label.name))
     # One run per issue at a time, so two quick edits can't both post a comment. Job-level, so a
     # skipped label event never takes a queued edit's place.
     concurrency:

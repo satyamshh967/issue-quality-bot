@@ -50,6 +50,19 @@ def test_title_is_checked_too() -> None:
     assert Check.EVIDENCE not in missing("", title="TypeError: x is undefined when saving")
 
 
+def test_replies_from_the_reporter_count_like_the_body() -> None:
+    replies = ["Sorry! I'm on v2.4.1, Windows 11.", "```\nTypeError: x is undefined\n```"]
+    result = check_issue("Crash", "1. Open settings\n2. Click Save\n\nExpected it saves, but it crashes.", replies)
+    assert result.passed
+
+
+def test_quoted_lines_in_a_reply_do_not_count() -> None:
+    # Replying with a quote of the bot's own examples must not satisfy the checks.
+    quote = '> **Environment**: e.g. "v2.4.1, Windows 11, Chrome 120"\n> Paste text inside a code block'
+    assert Check.ENVIRONMENT in check_issue("", "It crashes.", [quote]).missing
+    assert Check.ENVIRONMENT not in check_issue("", "It crashes.", [quote + "\n\nLinux, v3.0.1"]).missing
+
+
 def test_result_lists_present_and_missing_in_check_order() -> None:
     result = check_issue("", "Expected: it saves\nActual: it crashes")
     assert result.present == (Check.EXPECTED_VS_ACTUAL,)

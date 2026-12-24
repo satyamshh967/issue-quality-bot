@@ -66,6 +66,14 @@ class GitHubClient:
                 return comment
         return None
 
+    def comment_bodies_by(self, issue_number: int, login: str) -> list[str]:
+        """Return the text of every comment that `login` wrote on the issue, oldest first."""
+        return [
+            comment.get("body") or ""
+            for comment in self._pages(f"/issues/{issue_number}/comments")
+            if (comment.get("user") or {}).get("login") == login
+        ]
+
     def labeled_by_bot(self, issue_number: int, name: str) -> bool:
         """True if a bot added label `name` to the issue most recently; False if a person did."""
         last: dict[str, Any] | None = None

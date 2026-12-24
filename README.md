@@ -44,7 +44,9 @@ Then it does one of two things:
 - **Complete:** it adds `ready-for-triage` and removes `needs-info`. A report that was complete
   from the start gets no comment at all.
 
-When the reporter edits the issue, the bot checks it again and **edits its existing comment**. It
+When the reporter edits the issue **or replies in a comment**, the bot checks it again and
+**edits its existing comment**. Replies count only from the person who opened the issue, and
+quoted lines (`> ...`) in a reply don't count. It
 never posts a second one. Once everything is there, the comment becomes a thank-you and the
 labels swap:
 
@@ -68,15 +70,21 @@ name: Issue quality
 on:
   issues:
     types: [opened, edited, labeled]
+  issue_comment:
+    types: [created, edited]
 
 permissions: {}
 
 jobs:
   check:
-    # Label changes matter only when they mark the issue as not a bug report.
+    # Comments count only from the reporter; label changes only when they mark the issue as not a bug.
     if: >-
-      github.event.action != 'labeled' ||
-      contains(fromJSON('["question", "enhancement", "documentation"]'), github.event.label.name)
+      github.event_name == 'issue_comment'
+      && !github.event.issue.pull_request
+      && github.event.comment.user.login == github.event.issue.user.login
+      || github.event_name == 'issues'
+      && (github.event.action != 'labeled'
+      || contains(fromJSON('["question", "enhancement", "documentation"]'), github.event.label.name))
     # One run per issue at a time, so two quick edits can't post two comments.
     concurrency:
       group: issue-quality-${{ github.event.issue.number }}
@@ -97,7 +105,8 @@ Notes:
 - **Keep the `concurrency` block, at job level.** An action can't set it for you, and without it
   two edits a second apart can both post a comment. At workflow level, an unrelated label event
   could take a queued edit's place, so that edit would never be checked.
-- **Keep the `if:`.** Without it, every label change starts a run that does nothing.
+- **Keep the `if:`.** Without it, every label change and every comment by someone else starts a
+  run that does nothing.
 - **Use the built-in token.** The action always uses the job's own `GITHUB_TOKEN`; it doesn't
   take a personal token.
 - **Stricter pinning.** For a stricter supply chain, pin the action to a commit SHA instead of
@@ -112,7 +121,7 @@ Version 1 has no options. These values are fixed:
 | Labels that make the bot skip an issue | `question`, `enhancement`, `documentation` (any capitals) |
 | Label for incomplete reports | `needs-info` |
 | Label for complete reports | `ready-for-triage` |
-| Events | `opened`, `edited`, and `labeled` with one of the skip labels |
+| Events | `opened`, `edited`, `labeled` with one of the skip labels, and comments by the reporter |
 
 To check only some issues, wrap the job's condition, for example:
 `if: (<the condition above>) && contains(github.event.issue.labels.*.name, 'bug')`. Per-repo configuration (custom
