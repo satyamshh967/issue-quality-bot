@@ -76,12 +76,23 @@ class GitHubClient:
 
     def labeled_by_bot(self, issue_number: int, name: str) -> bool:
         """True if a bot added label `name` to the issue most recently; False if a person did."""
-        last: dict[str, Any] | None = None
-        for event in self._pages(f"/issues/{issue_number}/events"):
-            if event.get("event") == "labeled" and (event.get("label") or {}).get("name", "").lower() == name.lower():
-                last = event
+        last = self._last_label_event(issue_number, name)
         # Any bot, not only GitHub Actions: label events carry no app, and logins may differ on GHES.
-        return last is not None and (last.get("actor") or {}).get("type") == "Bot"
+        return last.get("event") == "labeled" and (last.get("actor") or {}).get("type") == "Bot"
+
+    def unlabeled_by_person(self, issue_number: int, name: str) -> bool:
+        """True if label `name` was on the issue and a person, not a bot, took it off."""
+        last = self._last_label_event(issue_number, name)
+        return last.get("event") == "unlabeled" and (last.get("actor") or {}).get("type") != "Bot"
+
+    def _last_label_event(self, issue_number: int, name: str) -> dict[str, Any]:
+        """Return the latest event that added or removed label `name`, or {} if there is none."""
+        last: dict[str, Any] = {}
+        for event in self._pages(f"/issues/{issue_number}/events"):
+            label = (event.get("label") or {}).get("name", "")
+            if event.get("event") in ("labeled", "unlabeled") and label.lower() == name.lower():
+                last = event
+        return last
 
     def _pages(self, url: str) -> Iterator[dict[str, Any]]:
         """Yield every item of a paginated list endpoint, following the "next" links."""

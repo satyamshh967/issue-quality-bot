@@ -44,6 +44,7 @@ def client() -> Any:
     fake.comment_bodies_by.return_value = []  # the reporter's replies
     fake.get_labels.return_value = []  # labels on the issue now, as the API reports them
     fake.labeled_by_bot.return_value = True  # labels were added by the bot unless a test says not
+    fake.unlabeled_by_person.return_value = False
     return fake
 
 
@@ -74,18 +75,16 @@ def test_existing_comment_is_updated_not_duplicated(client: Any) -> None:
 
 
 def test_unchanged_result_makes_no_writes(client: Any) -> None:
-    first = create_autospec(GitHubClient, instance=True)
-    first.find_bot_comment.return_value = None
-    first.comment_bodies_by.return_value = []
-    bot.handle_event(event(), first)
-    posted = first.create_comment.call_args.args[1]
+    bot.handle_event(event(), client)
+    posted = client.create_comment.call_args.args[1]
+    client.reset_mock()
 
     # GitHub may hand the body back with Windows line endings.
     client.find_bot_comment.return_value = {"id": 99, "body": posted.replace("\n", "\r\n")}
     client.get_labels.return_value = ["needs-info"]
     bot.handle_event(event(action="edited"), client)
 
-    assert [c[0] for c in client.method_calls] == ["comment_bodies_by", "get_labels", "find_bot_comment"]  # reads only
+    assert [c[0] for c in client.method_calls] == ["get_labels", "comment_bodies_by", "find_bot_comment"]  # reads only
 
 
 def test_report_that_loses_details_goes_back_to_needs_info(client: Any) -> None:
@@ -151,8 +150,19 @@ def test_a_label_set_by_a_person_wins(client: Any, body: str, human_label: str) 
     client.labeled_by_bot.return_value = False
     summary = bot.handle_event(event(body=body, action="edited"), client)
 
-    assert [c[0] for c in client.method_calls] == ["comment_bodies_by", "get_labels", "labeled_by_bot"]
+    assert [c[0] for c in client.method_calls] == ["get_labels", "comment_bodies_by", "labeled_by_bot"]
     assert f"{human_label!r} was added by a person" in summary
+
+
+@pytest.mark.parametrize(("body", "removed"), [(BAD, "needs-info"), (GOOD, "ready-for-triage")])
+def test_a_label_removed_by_a_person_stays_off(client: Any, body: str, removed: str) -> None:
+    # Regression: a maintainer accepted the report by removing needs-info, and the next edit undid it.
+    client.unlabeled_by_person.return_value = True
+    summary = bot.handle_event(event(body=body, action="edited"), client)
+
+    client.unlabeled_by_person.assert_called_once_with(3, removed)
+    assert [c[0] for c in client.method_calls] == ["get_labels", "comment_bodies_by", "unlabeled_by_person"]
+    assert f"{removed!r} was removed by a person" in summary
 
 
 # --- replies from the reporter ----------------------------------------------------------------
@@ -172,6 +182,26 @@ def test_details_given_in_a_reply_complete_the_report(client: Any) -> None:
     assert "ready for triage" in client.update_comment.call_args.args[1]
     client.remove_label.assert_called_once_with(3, "needs-info")
     assert summary == "Checked #3: missing nothing -> ready-for-triage"
+
+
+@pytest.mark.parametrize("payload", [comment_event(), event(action="reopened")])
+@pytest.mark.parametrize(
+    ("labels", "by_bot"),
+    [
+        (["bug"], True),  # an old issue the bot never checked, or a maintainer removed needs-info
+        (["ready-for-triage"], True),  # already complete: later chat can't undo it
+        (["needs-info"], False),  # a maintainer is asking for something, not the bot
+    ],
+)
+def test_replies_and_reopening_matter_only_while_the_bot_waits_for_details(
+    client: Any, payload: dict[str, Any], labels: list[str], by_bot: bool
+) -> None:
+    client.get_labels.return_value = labels
+    client.labeled_by_bot.return_value = by_bot
+    client.comment_bodies_by.return_value = ["Thanks! I got an error too"]
+
+    assert "isn't waiting for details" in bot.handle_event(payload, client)
+    assert {c[0] for c in client.method_calls} <= {"get_labels", "labeled_by_bot"}
 
 
 def test_an_edit_still_counts_earlier_replies(client: Any) -> None:
@@ -285,7 +315,8 @@ def test_main_refuses_invalid_inputs(
 # --- reopened, or no longer "not a bug" ------------------------------------------------------
 
 
-def test_a_reopened_issue_is_checked(client: Any) -> None:
+def test_a_reopened_issue_that_lacked_details_is_checked(client: Any) -> None:
+    client.get_labels.return_value = ["needs-info"]
     assert bot.handle_event(event(action="reopened"), client).startswith("Checked #3")
 
 
@@ -416,9 +447,10 @@ def test_dry_run_reads_the_real_api_and_only_reports_what_it_would_do(
     monkeypatch.setenv("INPUT_DRY_RUN", "True")
     repo = "https://api.github.com/repos/octo/app/issues/3"
     with responses.RequestsMock() as api:  # only reads are registered: any write would fail
-        api.get(f"{repo}/comments", json=[])
-        api.get(f"{repo}/comments", json=[])
+        api.get(f"{repo}/comments", json=[])  # the reporter's replies
+        api.get(f"{repo}/comments", json=[])  # the bot's own comment
         api.get(f"{repo}/labels", json=[])
+        api.get(f"{repo}/events", json=[])
         assert bot.main() == 0
 
     out = capsys.readouterr().out

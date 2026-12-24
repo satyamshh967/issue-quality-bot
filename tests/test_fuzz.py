@@ -35,6 +35,12 @@ def test_checker_never_crashes_and_splits_every_check(title: str | None, body: s
     assert list(result.missing) == [c for c in Check if c in result.missing]  # stable order
 
 
+@settings(max_examples=500, deadline=None)
+@given(title=any_text, body=any_text, replies=st.lists(st.text() | markdownish, min_size=1, max_size=3))
+def test_a_reply_never_makes_a_report_less_complete(title: str | None, body: str | None, replies: list[str]) -> None:
+    assert set(check_issue(title, body, replies).missing) <= set(check_issue(title, body).missing)
+
+
 @settings(max_examples=300, deadline=None)
 @given(
     title=any_text,
@@ -50,6 +56,7 @@ def test_bot_posts_at_most_one_fixed_comment(
     client.find_bot_comment.return_value = {"id": 1, "body": "old"} if has_comment else None
     client.comment_bodies_by.return_value = replies
     client.get_labels.return_value = labels
+    client.unlabeled_by_person.return_value = False
     event = {
         "action": "edited",
         "issue": {

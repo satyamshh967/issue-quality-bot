@@ -223,22 +223,27 @@ def _found(
 
 
 # Quoted lines in a reply are someone else's words, often the bot's own examples.
+# shortcut: also drops "> " lines inside code blocks, parse fences first if real logs get missed
 _QUOTE = re.compile(r"^[ \t]*>.*$", re.M)
 
 
 def check_issue(title: str | None, body: str | None, replies: Sequence[str] = ()) -> CheckResult:
     """Check a bug report's title and body for the four pieces of information in `Check`.
 
-    `replies` are the reporter's own comments, which count like the body, minus quoted lines.
-    `None` or empty input is fine: everything is reported missing.
+    `replies` are the reporter's own comments, minus quoted lines. A reply can only add information,
+    never make a report less complete. `None` or empty input is fine: everything is reported missing.
     """
-    body = "\n\n".join([body or "", *(_QUOTE.sub("", reply) for reply in replies)])
-    sections, text = _parse(_clean(body))
-    text = f"{title or ''}\n{text}"
+    sections, text = _parse(_clean(body or ""))
+    report = text = f"{title or ''}\n{text}"
+    for reply in replies:  # parsed one by one: an unclosed "<!--" or code block must not hide the next
+        more_sections, more_text = _parse(_clean(_QUOTE.sub("", reply)))
+        sections += more_sections
+        text += f"\n\n{more_text}"
     found = {check for check in Check if all(_found(h, s, sections, text) for h, s in _RULES[check])}
     # A behaviour bug fully told by steps and expected vs actual needs no error output, unless it
-    # mentions an error or crash: then that output is what maintainers need most.
-    if {Check.STEPS_TO_REPRODUCE, Check.EXPECTED_VS_ACTUAL} <= found and not _ERRORISH.search(text):
+    # mentions an error or crash: then that output is what maintainers need most. Later chat about
+    # an error doesn't count, or it would reopen a report that was already complete.
+    if {Check.STEPS_TO_REPRODUCE, Check.EXPECTED_VS_ACTUAL} <= found and not _ERRORISH.search(report):
         found.add(Check.EVIDENCE)
     present = tuple(check for check in Check if check in found)
     return CheckResult(present=present, missing=tuple(c for c in Check if c not in present))

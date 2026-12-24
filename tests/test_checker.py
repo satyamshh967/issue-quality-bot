@@ -63,6 +63,18 @@ def test_quoted_lines_in_a_reply_do_not_count() -> None:
     assert Check.ENVIRONMENT not in check_issue("", "It crashes.", [quote + "\n\nLinux, v3.0.1"]).missing
 
 
+@pytest.mark.parametrize("body", ["It broke <!-- unclosed hint", "It broke\n```\nunclosed code block"])
+def test_an_unclosed_block_in_the_body_does_not_hide_a_reply(body: str) -> None:
+    reply = "1. Open settings\n2. Click Save\n\n### Expected\nIt saves\n\n### Actual\nIt closes\n\n### OS\nWindows 11"
+    assert set(check_issue("", body, [reply]).missing) <= {Check.EVIDENCE}
+
+
+def test_later_chat_about_an_error_does_not_reopen_a_complete_report() -> None:
+    body = "1. Open settings\n2. Click Save\n\nExpected: it saves. Actual: nothing happens. v2.4.1"
+    assert check_issue("Save does nothing", body).passed
+    assert check_issue("Save does nothing", body, ["My colleague got an error too"]).passed
+
+
 def test_result_lists_present_and_missing_in_check_order() -> None:
     result = check_issue("", "Expected: it saves\nActual: it crashes")
     assert result.present == (Check.EXPECTED_VS_ACTUAL,)

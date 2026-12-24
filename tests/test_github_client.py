@@ -221,6 +221,10 @@ def labeled(name: str, actor: dict[str, str]) -> dict[str, object]:
     return {"event": "labeled", "label": {"name": name}, "actor": actor}
 
 
+def unlabeled(name: str, actor: dict[str, str]) -> dict[str, object]:
+    return {**labeled(name, actor), "event": "unlabeled"}
+
+
 @pytest.mark.parametrize(
     ("events", "expected"),
     [
@@ -236,6 +240,24 @@ def test_labeled_by_bot_looks_at_who_added_it_last(
 ) -> None:
     api.get(f"{REPO}/issues/3/events", json=events)
     assert client.labeled_by_bot(3, "needs-info") is expected
+
+
+@pytest.mark.parametrize(
+    ("events", "expected"),
+    [
+        ([], False),  # never had it
+        ([labeled("needs-info", BOT)], False),
+        ([labeled("needs-info", BOT), unlabeled("Needs-Info", HUMAN)], True),
+        ([labeled("needs-info", BOT), unlabeled("needs-info", BOT)], False),
+        ([labeled("needs-info", BOT), unlabeled("needs-info", HUMAN), labeled("needs-info", HUMAN)], False),
+        ([labeled("needs-info", BOT), unlabeled("bug", HUMAN)], False),
+    ],
+)
+def test_unlabeled_by_person_looks_at_the_last_change(
+    api: responses.RequestsMock, client: GitHubClient, events: list[object], expected: bool
+) -> None:
+    api.get(f"{REPO}/issues/3/events", json=events)
+    assert client.unlabeled_by_person(3, "needs-info") is expected
 
 
 def test_add_labels(api: responses.RequestsMock, client: GitHubClient) -> None:

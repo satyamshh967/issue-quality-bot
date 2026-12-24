@@ -95,11 +95,18 @@ def handle_event(event: dict[str, Any], client: GitHubClient, settings: Settings
     if action == "labeled" or action == "unlabeled" and (changed or "").lower() not in settings.skip_labels:
         return f"Skipped #{number}: the label {changed!r} changes nothing"
 
-    replies = client.comment_bodies_by(number, user["login"]) if user.get("login") else []
-    result = check_issue(issue.get("title"), issue.get("body"), replies)
     # Fresh, not from the payload: that is a snapshot from when the event fired, and a run for an
     # earlier edit may have changed the labels since. Lowercase -> name as written ("Needs-Info").
     labels = {name.lower(): name for name in client.get_labels(number)}
+    if reply is not None or action == "reopened":
+        # Only an answer to the bot's own question matters. Otherwise a "thanks!" on any old issue,
+        # from before the bot was installed, would start the questions.
+        asked = labels.get(settings.needs_info.lower())
+        if not asked or not client.labeled_by_bot(number, asked):
+            return f"Skipped #{number}: the bot isn't waiting for details here"
+
+    replies = client.comment_bodies_by(number, user["login"]) if user.get("login") else []
+    result = check_issue(issue.get("title"), issue.get("body"), replies)
     if result.passed:
         add, remove, style = settings.ready, settings.needs_info, LABELS[READY]
     else:
@@ -107,6 +114,8 @@ def handle_event(event: dict[str, Any], client: GitHubClient, settings: Settings
     if (theirs := labels.get(remove.lower())) and not client.labeled_by_bot(number, theirs):
         # A person set the opposite label by hand: their call wins over the heuristic.
         return f"Skipped #{number}: {theirs!r} was added by a person, so the bot leaves this issue alone"
+    if add.lower() not in labels and client.unlabeled_by_person(number, add):
+        return f"Skipped #{number}: {add!r} was removed by a person, so the bot leaves this issue alone"
 
     body = build_comment(result)
     comment = client.find_bot_comment(number)
