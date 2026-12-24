@@ -157,6 +157,12 @@ def test_retries_a_brief_outage_on_reads(api: responses.RequestsMock, client: Gi
     assert len(api.calls) == 2
 
 
+def test_retries_a_brief_outage_when_updating_a_comment(api: responses.RequestsMock, client: GitHubClient) -> None:
+    api.patch(f"{REPO}/issues/comments/7", status=502, headers={"Retry-After": "0"})
+    api.patch(f"{REPO}/issues/comments/7", json={})
+    client.update_comment(7, "new")
+
+
 def test_never_retries_posting_a_comment(api: responses.RequestsMock, client: GitHubClient) -> None:
     api.post(f"{REPO}/issues/1/comments", status=502)
     with pytest.raises(requests.HTTPError):

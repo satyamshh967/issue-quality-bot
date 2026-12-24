@@ -60,6 +60,7 @@ runs:
         ACTION_PATH: ${{ github.action_path }}
         PYTHON: ${{ steps.python.outputs.python-path }}
         DEPS: ${{ runner.temp }}/issue-quality-bot-deps
+        PYTHONUTF8: "1" # Windows runners otherwise crash on printing an emoji or non-Latin label
         INPUT_NEEDS_INFO_LABEL: ${{ inputs.needs-info-label }}
         INPUT_READY_LABEL: ${{ inputs.ready-label }}
         INPUT_SKIP_LABELS: ${{ inputs.skip-labels }}

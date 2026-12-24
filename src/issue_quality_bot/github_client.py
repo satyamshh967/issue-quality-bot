@@ -39,9 +39,12 @@ class GitHubClient:
                 "User-Agent": "issue-quality-bot",
             }
         )
-        # Ride out brief GitHub outages and rate limits, honoring Retry-After. urllib3 retries
-        # only idempotent methods (GET, DELETE...), so a comment is never posted twice.
-        retry = Retry(total=3, backoff_factor=1, status_forcelist=(429, 500, 502, 503, 504), raise_on_status=False)
+        # Ride out brief GitHub outages and rate limits, honoring Retry-After. POST is left out, so a
+        # comment is never posted twice. PATCH only replaces a comment's text: safe to repeat.
+        retry = Retry(
+            total=3, backoff_factor=1, status_forcelist=(429, 500, 502, 503, 504), raise_on_status=False,
+            allowed_methods=("GET", "DELETE", "PATCH"),
+        )
         for prefix in ("https://", "http://"):
             self._session.mount(prefix, HTTPAdapter(max_retries=retry))
 

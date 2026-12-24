@@ -98,12 +98,11 @@ def handle_event(event: dict[str, Any], client: GitHubClient, settings: Settings
     # Fresh, not from the payload: that is a snapshot from when the event fired, and a run for an
     # earlier edit may have changed the labels since. Lowercase -> name as written ("Needs-Info").
     labels = {name.lower(): name for name in client.get_labels(number)}
-    if reply is not None or action == "reopened":
-        # Only an answer to the bot's own question matters. Otherwise a "thanks!" on any old issue,
-        # from before the bot was installed, would start the questions.
-        asked = labels.get(settings.needs_info.lower())
-        if not asked or not client.labeled_by_bot(number, asked):
-            return f"Skipped #{number}: the bot isn't waiting for details here"
+    ours = [labels[name.lower()] for name in (settings.needs_info, settings.ready) if name.lower() in labels]
+    if (reply is not None or action == "reopened") and not any(client.labeled_by_bot(number, name) for name in ours):
+        # Otherwise a "thanks!" on any old issue, from before the bot was installed, would start the
+        # questions. "Ready" counts too: this run may have replaced the queued run of an edit.
+        return f"Skipped #{number}: the bot hasn't labeled this issue, so there is nothing to update"
 
     replies = client.comment_bodies_by(number, user["login"]) if user.get("login") else []
     result = check_issue(issue.get("title"), issue.get("body"), replies)
@@ -117,6 +116,11 @@ def handle_event(event: dict[str, Any], client: GitHubClient, settings: Settings
     if add.lower() not in labels and client.unlabeled_by_person(number, add):
         return f"Skipped #{number}: {add!r} was removed by a person, so the bot leaves this issue alone"
 
+    # Labels first: if the comment then fails, the reporter's next edit or reply still gets checked.
+    if add.lower() not in labels:
+        client.ensure_label(add, *style)
+        client.add_labels(number, [add])
+
     body = build_comment(result)
     comment = client.find_bot_comment(number)
     if comment is None:
@@ -125,9 +129,6 @@ def handle_event(event: dict[str, Any], client: GitHubClient, settings: Settings
     elif (comment.get("body") or "").replace("\r\n", "\n") != body:
         client.update_comment(comment["id"], body)
 
-    if add.lower() not in labels:
-        client.ensure_label(add, *style)
-        client.add_labels(number, [add])
     if theirs:
         client.remove_label(number, theirs)
 

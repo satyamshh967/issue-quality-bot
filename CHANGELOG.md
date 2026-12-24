@@ -6,8 +6,8 @@
 reporters to reply, and the 1.0 workflow doesn't listen for replies. Everything else works as before.
 
 - **Replies count.** When the reporter answers the bot in a comment instead of editing the issue,
-  the bot checks again. Only the reporter's own comments count, only while the bot is waiting for
-  details, and quoted lines don't.
+  the bot checks again. Only the reporter's own comments count, only on issues the bot has already
+  checked, and quoted lines don't.
 - **Inputs.** `needs-info-label`, `ready-label` and `skip-labels` fit the bot to a repo's own
   labels.
 - **Dry run.** `dry-run: true` changes nothing and works with `issues: read`. The run's summary

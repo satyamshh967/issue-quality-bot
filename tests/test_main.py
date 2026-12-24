@@ -189,19 +189,43 @@ def test_details_given_in_a_reply_complete_the_report(client: Any) -> None:
     ("labels", "by_bot"),
     [
         (["bug"], True),  # an old issue the bot never checked, or a maintainer removed needs-info
-        (["ready-for-triage"], True),  # already complete: later chat can't undo it
         (["needs-info"], False),  # a maintainer is asking for something, not the bot
+        (["ready-for-triage"], False),  # a maintainer accepted it
     ],
 )
-def test_replies_and_reopening_matter_only_while_the_bot_waits_for_details(
+def test_replies_and_reopening_matter_only_where_the_bot_set_a_label(
     client: Any, payload: dict[str, Any], labels: list[str], by_bot: bool
 ) -> None:
     client.get_labels.return_value = labels
     client.labeled_by_bot.return_value = by_bot
     client.comment_bodies_by.return_value = ["Thanks! I got an error too"]
 
-    assert "isn't waiting for details" in bot.handle_event(payload, client)
+    assert "the bot hasn't labeled this issue" in bot.handle_event(payload, client)
     assert {c[0] for c in client.method_calls} <= {"get_labels", "labeled_by_bot"}
+
+
+def test_chat_on_a_complete_report_changes_nothing(client: Any) -> None:
+    client.get_labels.return_value = ["ready-for-triage"]
+    client.comment_bodies_by.return_value = ["Thanks! I got an error too"]
+    payload = {**comment_event(), "issue": event(body=GOOD)["issue"]}
+
+    assert bot.handle_event(payload, client).endswith("-> ready-for-triage")
+    assert {c[0] for c in client.method_calls} == {"get_labels", "labeled_by_bot", "comment_bodies_by", "find_bot_comment"}
+
+
+def test_a_reply_checks_an_edit_whose_own_run_was_replaced_in_the_queue(client: Any) -> None:
+    client.get_labels.return_value = ["ready-for-triage"]  # from before the edit removed the details
+    client.comment_bodies_by.return_value = ["Any news?"]
+    bot.handle_event(comment_event(), client)
+    client.add_labels.assert_called_once_with(3, ["needs-info"])
+    client.remove_label.assert_called_once_with(3, "ready-for-triage")
+
+
+def test_a_failed_comment_leaves_needs_info_so_a_reply_still_gets_checked(client: Any) -> None:
+    client.create_comment.side_effect = requests.HTTPError("502 Bad Gateway")
+    with pytest.raises(requests.HTTPError):
+        bot.handle_event(event(), client)
+    client.add_labels.assert_called_once_with(3, ["needs-info"])
 
 
 def test_an_edit_still_counts_earlier_replies(client: Any) -> None:
