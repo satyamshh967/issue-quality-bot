@@ -64,7 +64,31 @@ downloaded the action from `satyamshh967/issue-quality-bot@v1`, with no checkout
 report got one comment and `needs-info`. After the reporter fixed it, the same comment became the
 thank-you and the label switched to `ready-for-triage`. ✅
 
+## Before v1.1.0
+
+On 2026-12-24 the new 1.1.0 features ran on this repository, driven by hand in the browser. All 7 passed.
+
+| Test | Issue | Result |
+|---|---|---|
+| The reporter replies with the details instead of editing | [#33](https://github.com/satyamshh967/issue-quality-bot/issues/33) | ✅ the same comment becomes the thank-you, and the labels swap |
+| "thanks, I got an error too" on the finished report | [#33](https://github.com/satyamshh967/issue-quality-bot/issues/33) | ✅ nothing changes |
+| A report with only one-line placeholders (`OS: N/A`, `Expected: tbd`) | [#34](https://github.com/satyamshh967/issue-quality-bot/issues/34) | ✅ `needs-info`, 1 comment (the version in the title counts as environment) |
+| `question` is added | [#34](https://github.com/satyamshh967/issue-quality-bot/issues/34) | ✅ the bot deletes its comment and removes `needs-info` |
+| `question` is removed again | [#34](https://github.com/satyamshh967/issue-quality-bot/issues/34) | ✅ checked straight away: `needs-info`, 1 comment |
+| Closed, then reopened | [#34](https://github.com/satyamshh967/issue-quality-bot/issues/34) | ✅ checked again, still 1 comment |
+| A person removes `needs-info`, then the issue is edited | [#34](https://github.com/satyamshh967/issue-quality-bot/issues/34) | ✅ the label stays off |
+
+60,000 simulated issue histories (random edits, replies, label changes and overlapping runs) never
+produced a second bot comment or undid a person's label change. In 25 of them the verdict was out of
+date at the end: a maintainer removed `question` and the reporter replied within seconds, so GitHub
+dropped the first of the two waiting runs. The next edit corrects it.
+
+zizmor now also reports one high-severity warning, because the workflow listens to `issue_comment`.
+That trigger is dangerous when a workflow checks out or runs a commenter's code. This one doesn't.
+
 ## Other checks
+
+Run for v1.0.0.
 
 | Check | Tool | Result |
 |---|---|---|

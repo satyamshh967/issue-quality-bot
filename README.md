@@ -56,7 +56,7 @@ When the reporter edits the issue **or replies in a comment**, the bot checks it
 **edits its existing comment**. It never posts a second one. Once everything is there, the comment
 becomes a thank-you and the labels swap:
 
-![After the reporter adds the details, the same comment now says "Thanks for adding the details! This report has everything maintainers need and is ready for triage", and needs-info is replaced by ready-for-triage](docs/images/bot-thanks.png)
+![After the reporter replies with the details, the same comment now says "Thanks for adding the details! This report has everything maintainers need and is ready for triage", and needs-info is replaced by ready-for-triage](docs/images/bot-thanks.png)
 
 Replies count only from the person who opened the issue, only on issues the bot has already checked,
 and without the lines they quote. So a "thanks!" on an old issue, or a chat on a finished report,
