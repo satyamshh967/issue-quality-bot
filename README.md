@@ -23,9 +23,17 @@ answers. Multiply that by hundreds of issues and triage becomes the bottleneck.
 issue-quality-bot asks those questions the moment the issue is opened, while the reporter is still
 around to answer them.
 
+### Why not just make issue-form fields required?
+
+Required fields help, and the bot works with them. But a required field accepts "idk" or "latest",
+and many reports never pass through the form at all: blank issues, issues opened through the API
+or the CLI, and repos that use markdown templates. The bot reads what was actually written,
+wherever it came from, and asks only for what is missing.
+
 ## How it works
 
-When an issue is opened or edited, the bot reads the title and body and looks for:
+When an issue is opened or edited, the bot reads the title, the body and the reporter's replies,
+and looks for:
 
 | Check | Satisfied by |
 |---|---|
@@ -152,6 +160,34 @@ starts a run that removes the bot's comment.
 
 To check only some issues, wrap the job's condition, for example:
 `if: (<the condition above>) && contains(github.event.issue.labels.*.name, 'bug')`.
+
+### Close reports that never get their details
+
+The bot never closes issues. To close ones that stay incomplete, pair it with
+[actions/stale](https://github.com/actions/stale), limited to the `needs-info` label:
+
+```yaml
+name: Close incomplete reports
+on:
+  schedule:
+    - cron: "0 3 * * *"
+permissions: {}
+jobs:
+  stale:
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/stale@v11
+        with:
+          only-labels: needs-info
+          days-before-stale: 14
+          days-before-close: 7
+          days-before-pr-stale: -1
+          stale-issue-message: >-
+            This report still needs some details, so it will be closed in 7 days.
+            Add them and it stays open.
+```
 
 ## Demo
 

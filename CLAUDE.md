@@ -1,6 +1,6 @@
 # issue-quality-bot
 
-A GitHub Action (Python 3.11+) that checks new or edited bug reports for four things (steps to
+A GitHub Action (Python 3.11+) that checks new, edited or reopened bug reports (and the reporter's replies) for four things (steps to
 reproduce, expected vs actual behavior, environment, evidence). It posts or updates ONE comment
 listing what's missing and toggles the `needs-info` / `ready-for-triage` labels.
 
