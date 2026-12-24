@@ -69,8 +69,8 @@ def handle_event(event: dict[str, Any], client: GitHubClient, settings: Settings
     """
     issue = event.get("issue")
     action = event.get("action")
-    comment = event.get("comment")  # only in `issue_comment` events
-    if action not in (ACTIONS if comment is None else COMMENT_ACTIONS) or not isinstance(issue, dict):
+    reply = event.get("comment")  # only in `issue_comment` events
+    if action not in (ACTIONS if reply is None else COMMENT_ACTIONS) or not isinstance(issue, dict):
         return f"Skipped: not an issue event the bot handles (action={action!r})"
     number = issue.get("number")
     if not isinstance(number, int):
@@ -82,7 +82,7 @@ def handle_event(event: dict[str, Any], client: GitHubClient, settings: Settings
         return f"Skipped #{number}: opened by a bot ({user.get('login')})"
     if issue.get("state") != "open":
         return f"Skipped #{number}: the issue is {issue.get('state')}"
-    if comment is not None and (comment.get("user") or {}).get("login") != user.get("login"):
+    if reply is not None and (reply.get("user") or {}).get("login") != user.get("login"):
         return f"Skipped #{number}: the comment is not by the reporter"
     payload_labels = {label.get("name", "").lower() for label in issue.get("labels") or []}
     if skip := sorted(settings.skip_labels & payload_labels):
