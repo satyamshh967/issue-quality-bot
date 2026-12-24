@@ -282,6 +282,25 @@ def test_main_refuses_invalid_inputs(
     actions_env.get_labels.assert_not_called()
 
 
+# --- reopened, or no longer "not a bug" ------------------------------------------------------
+
+
+def test_a_reopened_issue_is_checked(client: Any) -> None:
+    assert bot.handle_event(event(action="reopened"), client).startswith("Checked #3")
+
+
+def test_removing_the_last_skip_label_checks_the_issue(client: Any) -> None:
+    payload = {**event(action="unlabeled", labels=("bug",)), "label": {"name": "Question"}}
+    assert bot.handle_event(payload, client).startswith("Checked #3")
+    client.create_comment.assert_called_once()
+
+
+def test_removing_one_of_two_skip_labels_keeps_skipping(client: Any) -> None:
+    payload = {**event(action="unlabeled", labels=("enhancement",)), "label": {"name": "question"}}
+    assert "so not a bug report" in bot.handle_event(payload, client)
+    client.create_comment.assert_not_called()
+
+
 # --- skipped events ---------------------------------------------------------------------------
 
 
@@ -293,6 +312,8 @@ def test_main_refuses_invalid_inputs(
         (event(action="closed"), "not an issue event the bot handles"),
         ({"action": "opened"}, "not an issue event the bot handles"),
         ({**event(action="labeled"), "label": {"name": "bug"}}, "the label 'bug' changes nothing"),
+        ({**event(action="unlabeled"), "label": {"name": "bug"}}, "the label 'bug' changes nothing"),
+        ({**event(action="unlabeled")}, "the label None changes nothing"),
         ({"action": "opened", "issue": {"title": "no number"}}, "no issue number"),
     ],
 )

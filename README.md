@@ -54,7 +54,8 @@ labels swap:
 
 It skips issues opened by bots, and closed issues. Issues labeled `question`, `enhancement` or
 `documentation` aren't bug reports, so the bot leaves them alone. If an issue gets one of these
-labels later, the bot removes its comment and its labels.
+labels later, the bot removes its comment and its labels. If the label is removed again, or a closed issue is
+reopened, the bot checks it straight away.
 
 **Maintainers have the last word.** If a person adds `needs-info` or `ready-for-triage` by hand,
 against the bot's verdict, the bot leaves that issue alone. It changes no labels and posts or
@@ -69,7 +70,7 @@ name: Issue quality
 
 on:
   issues:
-    types: [opened, edited, labeled]
+    types: [opened, edited, reopened, labeled, unlabeled]
   issue_comment:
     types: [created, edited]
 
@@ -77,13 +78,13 @@ permissions: {}
 
 jobs:
   check:
-    # Comments count only from the reporter; label changes only when they mark the issue as not a bug.
+    # Comments count only from the reporter; label changes only for the "not a bug report" labels.
     if: >-
       github.event_name == 'issue_comment'
       && !github.event.issue.pull_request
       && github.event.comment.user.login == github.event.issue.user.login
       || github.event_name == 'issues'
-      && (github.event.action != 'labeled'
+      && (!contains(fromJSON('["labeled", "unlabeled"]'), github.event.action)
       || contains(fromJSON('["question", "enhancement", "documentation"]'), github.event.label.name))
     # One run per issue at a time, so two quick edits can't post two comments.
     concurrency:
@@ -200,8 +201,6 @@ The full results and the security checks are in [docs/live-test.md](docs/live-te
 - **Template labels count as a person's.** If an issue template adds `needs-info` or
   `ready-for-triage` automatically, the bot treats that label as set by hand and leaves the issue
   alone.
-- **Removing a skip label.** If `question` is removed so the issue becomes a bug report again,
-  the bot checks it at the next edit, not straight away.
 - **Bug reports only.** Feature requests and questions need one of the skip labels (or an `if:`
   on the job, as shown in Configuration), or they get checked like bugs.
 

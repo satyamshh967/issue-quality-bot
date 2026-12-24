@@ -23,7 +23,7 @@ LABELS = {  # default name -> (color, description), used when the bot has to cre
     READY: ("0e8a16", "The bug report has everything needed for triage"),
 }
 SKIP_LABELS = frozenset({"question", "enhancement", "documentation"})  # not bug reports
-ACTIONS = {"opened", "edited", "labeled"}  # `issues` events
+ACTIONS = {"opened", "edited", "reopened", "labeled", "unlabeled"}  # `issues` events
 COMMENT_ACTIONS = {"created", "edited"}  # `issue_comment` events: the reporter may answer in a reply
 
 
@@ -90,8 +90,10 @@ def handle_event(event: dict[str, Any], client: GitHubClient, settings: Settings
         removed = _step_back(number, client, settings)
         done = f"; removed the bot's {' and '.join(removed)}" if removed else ""
         return f"Skipped #{number}: labeled {', '.join(skip)}, so not a bug report{done}"
-    if action == "labeled":
-        return f"Skipped #{number}: the label {(event.get('label') or {}).get('name')!r} changes nothing"
+    changed = (event.get("label") or {}).get("name")
+    # A label change matters only when it removes the issue's last "not a bug report" label.
+    if action == "labeled" or action == "unlabeled" and (changed or "").lower() not in settings.skip_labels:
+        return f"Skipped #{number}: the label {changed!r} changes nothing"
 
     replies = client.comment_bodies_by(number, user["login"]) if user.get("login") else []
     result = check_issue(issue.get("title"), issue.get("body"), replies)
