@@ -53,21 +53,23 @@ Then it does one of two things:
   from the start gets no comment at all.
 
 When the reporter edits the issue **or replies in a comment**, the bot checks it again and
-**edits its existing comment**. Replies count only from the person who opened the issue, and
-quoted lines (`> ...`) in a reply don't count. It
-never posts a second one. Once everything is there, the comment becomes a thank-you and the
-labels swap:
+**edits its existing comment**. It never posts a second one. Once everything is there, the comment
+becomes a thank-you and the labels swap:
 
 ![After the reporter adds the details, the same comment now says "Thanks for adding the details! This report has everything maintainers need and is ready for triage", and needs-info is replaced by ready-for-triage](docs/images/bot-thanks.png)
 
+Replies count only from the person who opened the issue, only while the bot is waiting for details,
+and without the lines they quote. So a "thanks!" on an old issue, or a chat on a finished report,
+never sets the bot off.
+
 It skips issues opened by bots, and closed issues. Issues labeled `question`, `enhancement` or
 `documentation` aren't bug reports, so the bot leaves them alone. If an issue gets one of these
-labels later, the bot removes its comment and its labels. If the label is removed again, or a closed issue is
-reopened, the bot checks it straight away.
+labels later, the bot removes its comment and its labels. If the label is taken off again, the bot
+checks the issue straight away.
 
-**Maintainers have the last word.** If a person adds `needs-info` or `ready-for-triage` by hand,
-against the bot's verdict, the bot leaves that issue alone. It changes no labels and posts or
-edits no comment.
+**Maintainers have the last word.** If a person adds or removes `needs-info` or
+`ready-for-triage` by hand, against the bot's verdict, the bot leaves that issue alone. It changes
+no labels and posts or edits no comment.
 
 ## Install (2 minutes)
 
@@ -155,8 +157,8 @@ Everything is optional. Without inputs the bot behaves exactly as described abov
           skip-labels: "kind/feature, kind/question"
 ```
 
-If you change `skip-labels`, put the same labels in the job's `if:` list, so adding one of them
-starts a run that removes the bot's comment.
+If you change `skip-labels`, put the same labels in the job's `if:` list, so adding or removing one
+of them starts a run.
 
 To check only some issues, wrap the job's condition, for example:
 `if: (<the condition above>) && contains(github.event.issue.labels.*.name, 'bug')`.
@@ -176,6 +178,7 @@ jobs:
   stale:
     runs-on: ubuntu-latest
     permissions:
+      actions: write # lets actions/stale remember where it stopped
       issues: write
     steps:
       - uses: actions/stale@v11
@@ -237,6 +240,8 @@ The full results and the security checks are in [docs/live-test.md](docs/live-te
 - **Template labels count as a person's.** If an issue template adds `needs-info` or
   `ready-for-triage` automatically, the bot treats that label as set by hand and leaves the issue
   alone.
+- **Older issues.** An issue from before you installed the bot is checked the first time someone
+  edits its title or text.
 - **Bug reports only.** Feature requests and questions need one of the skip labels (or an `if:`
   on the job, as shown in Configuration), or they get checked like bugs.
 
